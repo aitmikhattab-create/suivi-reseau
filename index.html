@@ -238,14 +238,14 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.1.3 (décembre 2026)";
+const VERSION = "1.1.4 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
 const COULEURS = ["#1f77b4","#d62728","#2ca02c","#ff7f0e","#9467bd","#8c564b","#e377c2","#17becf"];
 const COUL_ETAT = {ok:"#1a7f37",alarme:"#d62728",vieux:"#8a8a8a",vide:"#8a8a8a"};
 const DEMI = {reservoir:[60,45],secteur:[75,30],indicateur:[36,36],calcul:[36,36],pompe:[28,28],noeud:[7,7],texte:[40,12]};
-const COUL_DEFAUT = {indicateur:"#111111",calcul:"#1a237e",conduite:"#2a6db0"};
+const COUL_DEFAUT = {indicateur:"#111111",calcul:"#1a237e",conduite:"#2a6db0",cadre:"#546e7a",limite:"#2e7d32"};
 const TYPES = {reservoir:"Réservoir",secteur:"Secteur",indicateur:"Indicateur",pompe:"Pompe",calcul:"Calcul (Σ)",conduite:"Conduite",texte:"Texte"};
 const $ = id => document.getElementById(id);
 
@@ -525,11 +525,14 @@ function dims0(o) {
     const f = forme(o); if (f === "rect") return [w * 1.25 * 0.75, h * 0.7]; if (f === "sur") return [w * 0.8, h * 1.4]; return [w * 0.85, h];
   }
   if (o.type === "secteur") { const p = pageSecteur(o); return [p.w, p.h]; }
+  if (o.type === "cadre") return [num(o.w) || 150, num(o.h) || 100];
+  if (o.type === "limite") { const p = o.pts && o.pts.length ? o.pts : [[0, 0]];
+    return [Math.max(10, ...p.map(q => Math.abs(q[0]))), Math.max(10, ...p.map(q => Math.abs(q[1])))]; }
   if (o.type === "texte") { const t = (num(o.taille) || 14) * TXT, l = couper(o.nom, 360, t);   // titre coupé en lignes
     return [Math.max(40, Math.max(...l.map(x => x.length)) * t * 0.29 + 6), l.length * t * 0.62 + 4]; }
   return DEMI[o.type] || [20, 20];
 }
-function dims(o) { const [w, h] = dims0(o); return [w * ECH, h * ECH]; }
+function dims(o) { const [w, h] = dims0(o); return (o.type === "cadre" || o.type === "limite") ? [w, h] : [w * ECH, h * ECH]; }
 function bord(o, tx, ty) {
   let [w, h] = dims(o); w += 4; h += 4;
   if (o.type === "noeud") return [o.x, o.y];                     // jonction : rencontre au centre
@@ -688,6 +691,25 @@ function svgNoeud(o) {
   const r = DEMI.noeud[0], coul = couleurValide(o.couleur) || "#1f2d3d";
   return `<circle cx="${o.x}" cy="${o.y}" r="${r}" fill="${coul}" stroke="#fff" stroke-width="2"/>` + (o.nom ? T(o.x + r + 4 + decal(o)[0], o.y - r - 2 + decal(o)[1], o.nom, {t:8, g:1, f:"#37474f", a:"start", b:"s"}) : "");
 }
+function teinte(c, k = 0.88) { const h = couleurValide(c) || "#546e7a";
+  const v = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(x => Math.round(255 * (x + (1 - x) * k)));
+  return `rgb(${v.join(",")})`; }
+function svgCadre(o) {
+  const [w, h] = dims0(o), x1 = o.x - w, y1 = o.y - h, coul = couleurValide(o.couleur) || COUL_DEFAUT.cadre;
+  const ep = Math.max(1, Math.min(6, Math.trunc(num(o.epaisseur) || 2))), [lx, ly] = decal(o);
+  const fond = String(o.fond || "").toLowerCase().startsWith("l") ? teinte(coul) : "none";
+  const tirets = String(o.trait || "").toLowerCase().startsWith("poin") ? ' stroke-dasharray="10 6"' : "";
+  return `<rect x="${f1(x1)}" y="${f1(y1)}" width="${f1(2 * w)}" height="${f1(2 * h)}" fill="${fond}" stroke="${coul}" stroke-width="${ep}"${tirets}/>`
+    + (o.nom ? T(x1 + 8 + lx, y1 + 6 + ly, o.nom, {t:11, g:1, f:coul, a:"start", b:"n"}) : "");
+}
+function svgLimite(o) {
+  const coul = couleurValide(o.couleur) || COUL_DEFAUT.limite, ep = Math.max(1, Math.min(6, Math.trunc(num(o.epaisseur) || 2)));
+  const pts = (o.pts || []).map(p => [o.x + p[0], o.y + p[1]]); if (!pts.length) return "";
+  const ferme = String(o.fermee || "").toLowerCase().startsWith("o") && pts.length > 2, [lx, ly] = decal(o);
+  const liste = pts.map(p => f1(p[0]) + "," + f1(p[1])).join(" ");
+  return `<${ferme ? "polygon" : "polyline"} points="${liste}" fill="none" stroke="${coul}" stroke-width="${ep}" stroke-dasharray="12 7"/>`
+    + (o.nom ? T(pts[0][0] + 6 + lx, pts[0][1] - 6 + ly, o.nom, {t:10, g:1, f:coul, a:"start", b:"s"}) : "");
+}
 function svgTexte(o) { const t = num(o.taille) ? Math.trunc(num(o.taille)) : 14; return T(o.x, o.y, couper(o.nom, 360, t * TXT).join("\n"), {t, g:1}); }
 let pointsAnim = [];
 function svgConduite(o, objs) {
@@ -720,6 +742,10 @@ function dessinerSyn(recadrer) {
   const objs = new Map((sc.objets || []).map(o => [o.id, o]));
   let s = "";
   if (sc.fond && String(sc.fond).startsWith("data:image/")) s += `<image href="${esc(sc.fond)}" x="0" y="0"/>`;
+  for (const o of sc.objets || []) {                       // cadres et limites de communes, en fond
+    if (o.type === "cadre") s += `<g>${svgCadre(o)}</g>`;
+    else if (o.type === "limite") s += `<g style="font-style:italic">${svgLimite(o)}</g>`;
+  }
   for (const o of sc.objets || []) if (o.type === "conduite") s += `<g class="obj" data-id="${o.id}">${svgConduite(o, objs)}</g>`;
   const dessin = {reservoir:svgReservoir, secteur:svgSecteur, indicateur:svgIndicateur, calcul:svgCalcul, pompe:svgPompe, noeud:svgNoeud, texte:svgTexte};
   for (const o of sc.objets || []) if (dessin[o.type]) {
@@ -763,8 +789,8 @@ function boiteSchema() {
   const ob = objetsSchema(); if (!ob.length) return {x:0, y:0, w:400, h:300};
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const o of ob) {
-    const pts = o.type === "conduite" ? (o.pts || []) : [[o.x, o.y]];
-    const [w, h] = o.type === "conduite" ? [0, 0] : dims(o);
+    const pts = o.type === "conduite" ? (o.pts || []) : o.type === "limite" ? (o.pts || []).map(p => [o.x + p[0], o.y + p[1]]) : [[o.x, o.y]];
+    const [w, h] = (o.type === "conduite" || o.type === "limite") ? [0, 0] : dims(o);
     const hautExtra = o.type === "reservoir" ? 100 * ECH : 40 * ECH;
     for (const [x, y] of pts) { x0 = Math.min(x0, x - w - 20); x1 = Math.max(x1, x + w + 20); y0 = Math.min(y0, y - h - hautExtra); y1 = Math.max(y1, y + h + 45 * ECH); }
   }
