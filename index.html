@@ -234,7 +234,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.7 (décembre 2026)";
+const VERSION = "1.0.8 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -702,7 +702,7 @@ function dessinerSyn(recadrer) {
   const sc = cfg.synoptiques ? cfg.synoptiques[schema] : null;
   $("synVide").hidden = !!(sc && (sc.objets || []).length);
   if (!sc) { $("syn").innerHTML = ""; return; }
-  ECH = (num(sc.echelle) || 1) * tailleTel(); TXT = num(sc.texte) || 1; pointsAnim = [];
+  ECH = (num(sc.echelle) || 1) * tailleTel(); TXT = (sc.telephone && !sc.texte_regle) ? 1.4 : (num(sc.texte) || 1); pointsAnim = [];   // version téléphone : 140 % par défaut
   const objs = new Map((sc.objets || []).map(o => [o.id, o]));
   let s = "";
   if (sc.fond && String(sc.fond).startsWith("data:image/")) s += `<image href="${esc(sc.fond)}" x="0" y="0"/>`;
