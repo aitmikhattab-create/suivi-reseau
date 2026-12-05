@@ -234,7 +234,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.4 (décembre 2026)";
+const VERSION = "1.0.5 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -511,7 +511,7 @@ function formule(o) {
 }
 
 /* ---------------- géométrie (identique au PC) ---------------- */
-let ECH = 1;
+let ECH = 1, TXT = 1;           // TXT : taille des textes réglée sur le PC (par schéma)
 function capacite(o) { const c = num(o.capacite); if (c && c > 0) return c; const m = /\bR\s*-?\s*(\d{2,6})\b/i.exec(String(o.nom || "")); return m ? Number(m[1]) : null; }
 function forme(o) { const f = String(o.forme || "").toLowerCase(); return f.startsWith("sur") ? "sur" : f.startsWith("cyl") ? "cyl" : "rect"; }
 function dims0(o) {
@@ -521,7 +521,9 @@ function dims0(o) {
     const f = forme(o); if (f === "rect") return [w * 1.25 * 0.75, h * 0.7]; if (f === "sur") return [w * 0.8, h * 1.4]; return [w * 0.85, h];
   }
   if (o.type === "secteur") { const val = texteValeur(o, valeur(o).v);   // cadre élargi pour les noms longs
-    return [Math.max(75, String(o.nom || "").length * 12 * 0.31 + 12, val.length * 14 * 0.31 + 12), 32]; }
+    return [Math.max(75, String(o.nom || "").length * 12 * TXT * 0.31 + 12, val.length * 14 * TXT * 0.31 + 12), 32 * Math.max(1, 0.85 * TXT)]; }
+  if (o.type === "texte") { const t = num(o.taille) || 14;          // largeur réelle du titre
+    return [Math.max(40, largeur(String(o.nom || ""), t * TXT, true) / 2 + 6), t * TXT * 0.8]; }
   return DEMI[o.type] || [20, 20];
 }
 function dims(o) { const [w, h] = dims0(o); return [w * ECH, h * ECH]; }
@@ -560,7 +562,7 @@ function pointA(poly, cum, t) {
 const f1 = n => Math.round(n * 10) / 10;
 function T(x, y, txt, o = {}) {
   const base = {s:"auto", n:"hanging", c:"central"}[o.b || "c"];
-  return `<text x="${f1(x)}" y="${f1(y)}" font-size="${o.t || 10}" ${o.g ? 'font-weight="bold"' : ""} fill="${o.f || "#1f2d3d"}" text-anchor="${o.a || "middle"}" dominant-baseline="${base}"${o.m ? ' class="mono"' : ""}>${esc(txt)}</text>`;
+  return `<text x="${f1(x)}" y="${f1(y)}" font-size="${f1((o.t || 10) * (o.cap ? Math.min(TXT, o.cap) : TXT))}" ${o.g ? 'font-weight="bold"' : ""} fill="${o.f || "#1f2d3d"}" text-anchor="${o.a || "middle"}" dominant-baseline="${base}"${o.m ? ' class="mono"' : ""}>${esc(txt)}</text>`;
 }
 function arcPath(cx, cy, r, a0, a1) { // degrés, sens horaire à l'écran
   const p = a => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
@@ -574,8 +576,8 @@ function cercle(o, x, y, r, v, etat, p) {
   let s = `<circle cx="${x}" cy="${f1(y)}" r="${r}" fill="${fond}" stroke="${bordC}" stroke-width="3"/>`;
   if (p !== null && p !== undefined && p > 0) s += `<path d="${arcPath(x, y, r + 4, -90, -90 + 359.9 * p)}" fill="none" stroke="#4a90d9" stroke-width="4"/>`;
   const txt = v !== null ? nombre(o, v) : "—", taille = txt.length <= 5 ? 13 : txt.length <= 7 ? 11 : 9;
-  s += T(x, y - (o.unite ? 5 : 0), txt, {t: Math.trunc(taille * r / 30), g:1, f:chiffres, m:1});
-  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, Math.trunc(8 * r / 30)), f: cl ? "#333333" : "#cccccc"});
+  s += T(x, y - (o.unite ? 5 : 0), txt, {t: Math.trunc(taille * r / 30), g:1, f:chiffres, m:1, cap:1.2});
+  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, Math.trunc(8 * r / 30)), f: cl ? "#333333" : "#cccccc", cap:1.2});
   const [ag, coul] = age(o); if (ag) s += T(x, y + r + 5, ag, {t:7, f:coul, b:"n"});
   return s;
 }
@@ -617,20 +619,20 @@ function svgReservoir(o) {
   }
   if (p !== null) {
     const coulT = p > 0.55 ? "#ffffff" : "#1f2d3d", tt = w > 35 ? 11 : 8;
-    if (cap) s += T(x, cy - tt * 0.6, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT}) + T(x, cy + tt * 0.7, `${Math.round(cap * p)} m³`, {t:tt, g:1, f:coulT});
+    if (cap) s += T(x, cy - tt * 0.65 * TXT, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT}) + T(x, cy + tt * 0.65 * TXT, `${Math.round(cap * p)} m³`, {t:tt, g:1, f:coulT});
     else s += T(x, cy, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT});
   }
   if (cap) s += T(x, y + h + 4, `${Math.round(cap)} m³`, {t:9, f:"#666666", b:"n"});
   s += T(x, haut - 4, o.nom, {t:12, g:1, b:"s"});
-  if (lie(o)) s += cercle(o, x, haut - 70, 26, v, etat, p);
+  if (lie(o)) s += cercle(o, x, haut - 56 - 14 * TXT, 26, v, etat, p);
   return s;
 }
 function svgSecteur(o) {
   const x = o.x, y = o.y, [w, h] = dims0(o), {v, etat} = valeur(o), al = etat === "alarme";
   let s = `<rect x="${x - w}" y="${y - h}" width="${2 * w}" height="${2 * h}" fill="${al ? "#fdecea" : "#e8f5e9"}" stroke="${al ? "#d62728" : "#2e7d32"}" stroke-width="${al ? 3 : 2}"/>`;
   const val = texteValeur(o, v);
-  s += T(x, y - (val ? 11 : 0), o.nom, {t:12, g:1});
-  if (val) s += T(x, y + 12, val, {t:14, g:1, f:COUL_ETAT[etat]});
+  s += T(x, y - (val ? 11 * TXT : 0), o.nom, {t:12, g:1});
+  if (val) s += T(x, y + 12 * TXT, val, {t:14, g:1, f:COUL_ETAT[etat]});
   const [ag, coul] = age(o); if (ag) s += T(x, y + h + 3, ag, {t:8, f:coul, b:"n"});
   return s;
 }
@@ -650,7 +652,7 @@ function svgPompe(o) {
   const pts = [[r * 0.78, 0], [-r * 0.45, -r * 0.62], [-r * 0.45, r * 0.62]].map(([px, py]) => `${f1(x + px * Math.cos(a) - py * Math.sin(a))},${f1(y + px * Math.sin(a) + py * Math.cos(a))}`).join(" ");
   s += `<polygon points="${pts}" fill="#fff"/>`;
   s += T(x, y + r + 9, {marche:"EN MARCHE", arret:"ARRÊT", vieux:"? donnée ancienne", inconnu:"—"}[st], {t:9, g:1, b:"n", f:{marche:"#2e7d32", arret:"#c62828"}[st] || "#777777"});
-  if (v !== null) { s += T(x, y + r + 24, texteValeur(o, v), {t:8, f:"#555555", b:"n"}); const [ag, coul] = age(o); s += T(x, y + r + 37, ag, {t:7, f:coul, b:"n"}); }
+  if (v !== null) { s += T(x, y + r + 9 + 15 * TXT, texteValeur(o, v), {t:8, f:"#555555", b:"n"}); const [ag, coul] = age(o); s += T(x, y + r + 9 + 28 * TXT, ag, {t:7, f:coul, b:"n"}); }
   return s;
 }
 function svgTexte(o) { const t = num(o.taille); return T(o.x, o.y, o.nom, {t: t ? Math.trunc(t) : 14, g:1}); }
@@ -669,8 +671,8 @@ function svgConduite(o, objs) {
   }
   let txt = texteValeur(o, v); if (v !== null) txt += `  (${age(o, true)[0]})`;
   if (o.nom) txt = txt ? `${o.nom} : ${txt}` : o.nom;
-  if (txt) { const [mx, my] = pointA(poly, cum, 0.5), lw = largeur(txt, 9, true);
-    s += `<rect x="${f1(mx - lw / 2 - 4)}" y="${f1(my - 16 - 8)}" width="${f1(lw + 8)}" height="16" fill="#fff" stroke="${coul}"/>` + T(mx, my - 16, txt, {t:9, g:1, f:COUL_ETAT[etat]}); }
+  if (txt) { const [mx, my] = pointA(poly, cum, 0.5), lw = largeur(txt, 9 * TXT, true), hh = 16 * TXT;
+    s += `<rect x="${f1(mx - lw / 2 - 4)}" y="${f1(my - 16 - hh / 2)}" width="${f1(lw + 8)}" height="${f1(hh)}" fill="#fff" stroke="${coul}"/>` + T(mx, my - 16, txt, {t:9, g:1, f:COUL_ETAT[etat]}); }
   return s;
 }
 let fondImg = null;
@@ -679,7 +681,7 @@ function dessinerSyn(recadrer) {
   const sc = cfg.synoptiques ? cfg.synoptiques[schema] : null;
   $("synVide").hidden = !!(sc && (sc.objets || []).length);
   if (!sc) { $("syn").innerHTML = ""; return; }
-  ECH = (num(sc.echelle) || 1) * tailleTel(); pointsAnim = [];
+  ECH = (num(sc.echelle) || 1) * tailleTel(); TXT = num(sc.texte) || 1; pointsAnim = [];
   const objs = new Map((sc.objets || []).map(o => [o.id, o]));
   let s = "";
   if (sc.fond && String(sc.fond).startsWith("data:image/")) s += `<image href="${esc(sc.fond)}" x="0" y="0"/>`;
