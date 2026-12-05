@@ -1,6 +1,6 @@
 /* Service de mise à jour hors-ligne : réseau d'abord (toujours la dernière version publiée),
    copie locale seulement si pas de réseau. Les requêtes ThingSpeak ne sont jamais mises en cache. */
-const CACHE = "srs-1.0.8";
+const CACHE = "srs-1.0.9";
 const FICHIERS = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS))); self.skipWaiting(); });
 self.addEventListener("activate", e => {

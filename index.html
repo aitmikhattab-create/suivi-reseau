@@ -234,13 +234,13 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.8 (décembre 2026)";
+const VERSION = "1.0.9 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
 const COULEURS = ["#1f77b4","#d62728","#2ca02c","#ff7f0e","#9467bd","#8c564b","#e377c2","#17becf"];
 const COUL_ETAT = {ok:"#1a7f37",alarme:"#d62728",vieux:"#8a8a8a",vide:"#8a8a8a"};
-const DEMI = {reservoir:[60,45],secteur:[75,30],indicateur:[36,36],calcul:[36,36],pompe:[28,28],texte:[40,12]};
+const DEMI = {reservoir:[60,45],secteur:[75,30],indicateur:[36,36],calcul:[36,36],pompe:[28,28],noeud:[7,7],texte:[40,12]};
 const COUL_DEFAUT = {indicateur:"#111111",calcul:"#1a237e",conduite:"#2a6db0"};
 const TYPES = {reservoir:"Réservoir",secteur:"Secteur",indicateur:"Indicateur",pompe:"Pompe",calcul:"Calcul (Σ)",conduite:"Conduite",texte:"Texte"};
 const $ = id => document.getElementById(id);
@@ -528,6 +528,7 @@ function dims0(o) {
 function dims(o) { const [w, h] = dims0(o); return [w * ECH, h * ECH]; }
 function bord(o, tx, ty) {
   let [w, h] = dims(o); w += 4; h += 4;
+  if (o.type === "noeud") return [o.x, o.y];                     // jonction : rencontre au centre
   const dx = tx - o.x, dy = ty - o.y; if (!dx && !dy) return [o.x, o.y];
   if (o.type === "indicateur" || o.type === "calcul" || o.type === "pompe") { const d = Math.hypot(dx, dy); return [o.x + dx * w / d, o.y + dy * w / d]; }
   const s = Math.min(dx ? w / Math.abs(dx) : Infinity, dy ? h / Math.abs(dy) : Infinity);
@@ -675,15 +676,20 @@ function svgPompe(o) {
   if (v !== null) { s += T(x, y + r + 9 + 15 * TXT, texteValeur(o, v), {t:8, f:"#555555", b:"n"}); const [ag, coul] = age(o); s += T(x, y + r + 9 + 28 * TXT, ag, {t:7, f:coul, b:"n"}); }
   return s;
 }
+function svgNoeud(o) {
+  const r = DEMI.noeud[0], coul = couleurValide(o.couleur) || "#1f2d3d";
+  return `<circle cx="${o.x}" cy="${o.y}" r="${r}" fill="${coul}" stroke="#fff" stroke-width="2"/>` + (o.nom ? T(o.x + r + 4, o.y - r - 2, o.nom, {t:8, g:1, f:"#37474f", a:"start", b:"s"}) : "");
+}
 function svgTexte(o) { const t = num(o.taille) ? Math.trunc(num(o.taille)) : 14; return T(o.x, o.y, couper(o.nom, 360, t * TXT).join("\n"), {t, g:1}); }
 let pointsAnim = [];
 function svgConduite(o, objs) {
   const poly = chemin(o, objs); if (!poly) return "";
   const {v, etat} = valeur(o), coul = etat === "alarme" ? "#d62728" : (couleurValide(o.couleur) || "#2a6db0");
   const n = poly.length, [xa, ya] = poly[n - 2], [xb, yb] = poly[n - 1], L = Math.hypot(xb - xa, yb - ya) || 1, ux = (xb - xa) / L, uy = (yb - ya) / L;
-  const corps = poly.slice(0, -1).concat([[xb - ux * 11, yb - uy * 11]]);
+  const versNoeud = (objs.get(o.a) || {}).type === "noeud";       // pas de flèche vers une jonction
+  const corps = versNoeud ? poly : poly.slice(0, -1).concat([[xb - ux * 11, yb - uy * 11]]);
   let s = `<polyline points="${corps.map(q => f1(q[0]) + "," + f1(q[1])).join(" ")}" fill="none" stroke="${coul}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`;
-  s += `<polygon points="${f1(xb)},${f1(yb)} ${f1(xb - ux * 15 - uy * 8)},${f1(yb - uy * 15 + ux * 8)} ${f1(xb - ux * 15 + uy * 8)},${f1(yb - uy * 15 - ux * 8)}" fill="${coul}"/>`;
+  if (!versNoeud) s += `<polygon points="${f1(xb)},${f1(yb)} ${f1(xb - ux * 15 - uy * 8)},${f1(yb - uy * 15 + ux * 8)} ${f1(xb - ux * 15 + uy * 8)},${f1(yb - uy * 15 - ux * 8)}" fill="${coul}"/>`;
   const cum = longueurs(poly);
   if (v !== null && v !== 0 && etat !== "vieux") {
     const nb = Math.max(2, Math.trunc(cum[cum.length - 1] / 45));
@@ -707,7 +713,7 @@ function dessinerSyn(recadrer) {
   let s = "";
   if (sc.fond && String(sc.fond).startsWith("data:image/")) s += `<image href="${esc(sc.fond)}" x="0" y="0"/>`;
   for (const o of sc.objets || []) if (o.type === "conduite") s += `<g class="obj" data-id="${o.id}">${svgConduite(o, objs)}</g>`;
-  const dessin = {reservoir:svgReservoir, secteur:svgSecteur, indicateur:svgIndicateur, calcul:svgCalcul, pompe:svgPompe, texte:svgTexte};
+  const dessin = {reservoir:svgReservoir, secteur:svgSecteur, indicateur:svgIndicateur, calcul:svgCalcul, pompe:svgPompe, noeud:svgNoeud, texte:svgTexte};
   for (const o of sc.objets || []) if (dessin[o.type]) {
     const tr = ECH !== 1 ? ` transform="translate(${o.x} ${o.y}) scale(${ECH}) translate(${-o.x} ${-o.y})"` : "";
     s += `<g class="obj" data-id="${o.id}"${tr}>${dessin[o.type](o)}</g>`;
