@@ -228,7 +228,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.1 (décembre 2026)";
+const VERSION = "1.0.2 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -397,7 +397,10 @@ document.addEventListener("visibilitychange", () => {
 function demarrer() {
   $("verrou").hidden = true; $("app").hidden = false;
   const noms = Object.keys(cfg.synoptiques || {}).sort((a, b) => a.localeCompare(b, "fr"));
-  schema = noms.includes(cfg.courant) ? cfg.courant : (noms[0] || "");
+  // la version « (téléphone) » d'un schéma est ouverte en priorité sur le téléphone
+  const tel = n => `${String(n || "").replace(/ \(téléphone\)$/, "")} (téléphone)`;
+  const prefere = [schema, cfg.courant].filter(Boolean).flatMap(n => [tel(n), n]).find(n => noms.includes(n));
+  schema = prefere || noms.find(n => (cfg.synoptiques[n] || {}).telephone) || noms[0] || "";
   const sel = $("choixSchema"); sel.innerHTML = "";
   for (const n of noms) { const o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); }
   sel.value = schema;
@@ -724,7 +727,12 @@ function zoomer(f, sx, sy) {
   vb = {x: vb.x + (vb.w - nw) * px, y: vb.y + (vb.h - nh) * py, w: nw, h: nh}; appliquerVB();
 }
 $("zPlus").onclick = () => zoomer(1.4); $("zMoins").onclick = () => zoomer(1 / 1.4); $("zFit").onclick = toutAfficher;
-window.addEventListener("resize", () => { if (vueCourante === "syn") ajusterVue(); });
+let orientation = innerWidth > innerHeight;
+window.addEventListener("resize", () => {
+  if (vueCourante !== "syn") return;
+  const o = innerWidth > innerHeight;
+  if (o !== orientation) { orientation = o; toutAfficher(); } else ajusterVue();   // téléphone tourné : tout réafficher
+});
 {
   const zone = $("v-syn"), doigts = new Map(); let depart = null, bouge = false, distPrec = 0;
   zone.addEventListener("pointerdown", e => { if (e.target.closest(".aideZoom")) return; zone.setPointerCapture(e.pointerId); doigts.set(e.pointerId, [e.clientX, e.clientY]); bouge = false; depart = [e.clientX, e.clientY]; distPrec = 0; });
