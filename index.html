@@ -111,13 +111,15 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
   </header>
   <main>
     <style>
-    #v-syn{overflow:hidden;background:#fbfcfd;touch-action:none}
-    #syn{width:100%;height:100%;display:block;user-select:none}
+    #v-syn{overflow:hidden;background:#fbfcfd;touch-action:none;display:flex;flex-direction:column}
+    #syn{flex:1;min-height:0;width:100%;display:block;user-select:none}
     #syn text{font-family:system-ui,"Segoe UI",Roboto,sans-serif}
     #syn .mono{font-family:Consolas,"Roboto Mono",ui-monospace,monospace}
     #syn .spin{animation:tour 1.25s linear infinite}
-    .aideZoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
-    .aideZoom button{width:44px;height:44px;border-radius:12px;border:1px solid #c9d5df;background:#fff;color:#0b3d5c;font-size:20px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+    .aideZoom{flex:none;display:flex;justify-content:center;align-items:center;gap:8px;padding:8px 10px;
+    background:#fff;border-top:1px solid #d5dee6;touch-action:manipulation}
+    .aideZoom button{flex:0 1 56px;min-width:44px;height:44px;border-radius:12px;border:1px solid #c9d5df;background:#fff;color:#0b3d5c;font-size:20px}
+    .aideZoom .sep{width:1px;height:28px;background:#d5dee6;margin:0 4px}
     .vide{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#5b6b78;padding:24px}
     .aideZoom button.txt{font-size:16px;font-weight:800;background:#0b3d5c;color:#fff;border-color:#0b3d5c}
     .bulleTaille{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(11,61,92,.92);color:#fff;
@@ -128,10 +130,11 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
       <div class="vide" id="synVide" hidden>Aucun synoptique dans la configuration importée.</div>
       <div class="bulleTaille" id="bulleTaille" hidden></div>
       <div class="aideZoom">
-        <button id="tPlus" aria-label="Agrandir les objets et les textes" class="txt">A+</button>
         <button id="tMoins" aria-label="Réduire les objets et les textes" class="txt">A−</button>
-        <button id="zPlus" aria-label="Zoom avant">+</button>
+        <button id="tPlus" aria-label="Agrandir les objets et les textes" class="txt">A+</button>
+        <span class="sep" aria-hidden="true"></span>
         <button id="zMoins" aria-label="Zoom arrière">−</button>
+        <button id="zPlus" aria-label="Zoom avant">+</button>
         <button id="zFit" aria-label="Tout afficher">⤢</button>
       </div>
     </section>
@@ -234,7 +237,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.9 (décembre 2026)";
+const VERSION = "1.1.0 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -764,16 +767,16 @@ function boiteSchema() {
   return {x:x0, y:y0, w:x1 - x0, h:y1 - y0};
 }
 function toutAfficher() {
-  const b = boiteSchema(), el = $("v-syn"), W = el.clientWidth || 360, H = el.clientHeight || 600;
+  const b = boiteSchema(), el = $("syn"), W = el.clientWidth || 360, H = el.clientHeight || 540;
   const k = Math.max(b.w / W, b.h / H);
   vb = {x: b.x + b.w / 2 - W * k / 2, y: b.y + b.h / 2 - H * k / 2, w: W * k, h: H * k};
   appliquerVB();
 }
-function ajusterVue() { if (!vb) return toutAfficher(); const el = $("v-syn"), W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
+function ajusterVue() { if (!vb) return toutAfficher(); const el = $("syn"), W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
   const k = vb.w / W, cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2; vb = {x: cx - W * k / 2, y: cy - H * k / 2, w: W * k, h: H * k}; appliquerVB(); }
 function appliquerVB() { if (vb) $("syn").setAttribute("viewBox", `${f1(vb.x)} ${f1(vb.y)} ${f1(vb.w)} ${f1(vb.h)}`); }
 function zoomer(f, sx, sy) {
-  const el = $("v-syn"), r = el.getBoundingClientRect(); if (!vb) return;
+  const el = $("syn"), r = el.getBoundingClientRect(); if (!vb) return;
   const px = sx === undefined ? 0.5 : (sx - r.left) / r.width, py = sy === undefined ? 0.5 : (sy - r.top) / r.height;
   const nw = Math.min(Math.max(vb.w / f, 80), 20000), nh = nw * vb.h / vb.w;
   vb = {x: vb.x + (vb.w - nw) * px, y: vb.y + (vb.h - nh) * py, w: nw, h: nh}; appliquerVB();
@@ -791,7 +794,7 @@ window.addEventListener("resize", () => {
   zone.addEventListener("pointermove", e => {
     if (!doigts.has(e.pointerId) || !vb) return;
     const prec = doigts.get(e.pointerId); doigts.set(e.pointerId, [e.clientX, e.clientY]);
-    const r = zone.getBoundingClientRect();
+    const r = $("syn").getBoundingClientRect();
     if (doigts.size === 1) {
       if (Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 6) bouge = true;
       vb.x -= (e.clientX - prec[0]) * vb.w / r.width; vb.y -= (e.clientY - prec[1]) * vb.h / r.height; appliquerVB();
