@@ -228,7 +228,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.2 (décembre 2026)";
+const VERSION = "1.0.3 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -514,6 +514,8 @@ function dims0(o) {
     let w = 60, h = 45; if (cap && cmax) { const k = Math.sqrt(cap / cmax); w = 18 + 52 * k; h = 15 + 40 * k; }
     const f = forme(o); if (f === "rect") return [w * 1.25 * 0.75, h * 0.7]; if (f === "sur") return [w * 0.8, h * 1.4]; return [w * 0.85, h];
   }
+  if (o.type === "secteur") { const val = texteValeur(o, valeur(o).v);   // cadre élargi pour les noms longs
+    return [Math.max(75, String(o.nom || "").length * 12 * 0.31 + 12, val.length * 14 * 0.31 + 12), 32]; }
   return DEMI[o.type] || [20, 20];
 }
 function dims(o) { const [w, h] = dims0(o); return [w * ECH, h * ECH]; }
@@ -608,22 +610,22 @@ function svgReservoir(o) {
     haut = y1 - th * 0.5; cy = ty;
   }
   if (p !== null) {
-    const coulT = p > 0.55 ? "#ffffff" : "#1f2d3d", tt = w > 35 ? 9 : 7;
+    const coulT = p > 0.55 ? "#ffffff" : "#1f2d3d", tt = w > 35 ? 11 : 8;
     if (cap) s += T(x, cy - tt * 0.6, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT}) + T(x, cy + tt * 0.7, `${Math.round(cap * p)} m³`, {t:tt, g:1, f:coulT});
     else s += T(x, cy, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT});
   }
-  if (cap) s += T(x, y + h + 4, `${Math.round(cap)} m³`, {t:8, f:"#666666", b:"n"});
-  s += T(x, haut - 4, o.nom, {t:10, g:1, b:"s"});
-  if (lie(o)) s += cercle(o, x, haut - 66, 26, v, etat, p);
+  if (cap) s += T(x, y + h + 4, `${Math.round(cap)} m³`, {t:9, f:"#666666", b:"n"});
+  s += T(x, haut - 4, o.nom, {t:12, g:1, b:"s"});
+  if (lie(o)) s += cercle(o, x, haut - 70, 26, v, etat, p);
   return s;
 }
 function svgSecteur(o) {
-  const x = o.x, y = o.y, [w, h] = DEMI.secteur, {v, etat} = valeur(o), al = etat === "alarme";
+  const x = o.x, y = o.y, [w, h] = dims0(o), {v, etat} = valeur(o), al = etat === "alarme";
   let s = `<rect x="${x - w}" y="${y - h}" width="${2 * w}" height="${2 * h}" fill="${al ? "#fdecea" : "#e8f5e9"}" stroke="${al ? "#d62728" : "#2e7d32"}" stroke-width="${al ? 3 : 2}"/>`;
   const val = texteValeur(o, v);
-  s += T(x, y - (val ? 9 : 0), o.nom, {t:10, g:1});
-  if (val) s += T(x, y + 11, val, {t:11, g:1, f:COUL_ETAT[etat]});
-  const [ag, coul] = age(o); if (ag) s += T(x, y + h + 3, ag, {t:7, f:coul, b:"n"});
+  s += T(x, y - (val ? 11 : 0), o.nom, {t:12, g:1});
+  if (val) s += T(x, y + 12, val, {t:14, g:1, f:COUL_ETAT[etat]});
+  const [ag, coul] = age(o); if (ag) s += T(x, y + h + 3, ag, {t:8, f:coul, b:"n"});
   return s;
 }
 function svgIndicateur(o) { const r = DEMI.indicateur[0], {v, etat} = valeur(o); return T(o.x, o.y - r - 5, o.nom, {t:9, g:1, b:"s"}) + cercle(o, o.x, o.y, r, v, etat); }
