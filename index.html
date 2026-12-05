@@ -116,12 +116,13 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
     #syn text{font-family:system-ui,"Segoe UI",Roboto,sans-serif}
     #syn .mono{font-family:Consolas,"Roboto Mono",ui-monospace,monospace}
     #syn .spin{animation:tour 1.25s linear infinite}
-    .aideZoom{flex:none;display:flex;justify-content:center;align-items:center;gap:8px;padding:8px 10px;
+    /* barre à 75 % de l'échelle initiale */
+    .aideZoom{flex:none;display:flex;justify-content:center;align-items:center;gap:6px;padding:6px 8px;
     background:#fff;border-top:1px solid #d5dee6;touch-action:manipulation}
-    .aideZoom button{flex:0 1 56px;min-width:44px;height:44px;border-radius:12px;border:1px solid #c9d5df;background:#fff;color:#0b3d5c;font-size:20px}
-    .aideZoom .sep{width:1px;height:28px;background:#d5dee6;margin:0 4px}
+    .aideZoom button{flex:0 1 42px;min-width:33px;height:33px;border-radius:9px;border:1px solid #c9d5df;background:#fff;color:#0b3d5c;font-size:15px}
+    .aideZoom .sep{width:1px;height:21px;background:#d5dee6;margin:0 3px}
     .vide{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#5b6b78;padding:24px}
-    .aideZoom button.txt{font-size:16px;font-weight:800;background:#0b3d5c;color:#fff;border-color:#0b3d5c}
+    .aideZoom button.txt{font-size:12px;font-weight:800;background:#0b3d5c;color:#fff;border-color:#0b3d5c}
     .bulleTaille{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(11,61,92,.92);color:#fff;
     padding:8px 16px;border-radius:999px;font-weight:700;font-size:15px;white-space:nowrap}
     </style>
@@ -237,7 +238,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.1.0 (décembre 2026)";
+const VERSION = "1.1.1 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
