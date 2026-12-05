@@ -234,7 +234,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.6 (décembre 2026)";
+const VERSION = "1.0.7 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -586,8 +586,8 @@ function cercle(o, x, y, r, v, etat, p) {
   let s = `<circle cx="${x}" cy="${f1(y)}" r="${r}" fill="${fond}" stroke="${bordC}" stroke-width="3"/>`;
   if (p !== null && p !== undefined && p > 0) s += `<path d="${arcPath(x, y, r + 4, -90, -90 + 359.9 * p)}" fill="none" stroke="#4a90d9" stroke-width="4"/>`;
   const txt = v !== null ? nombre(o, v) : "—", taille = txt.length <= 5 ? 13 : txt.length <= 7 ? 11 : 9;
-  s += T(x, y - (o.unite ? 5 : 0), txt, {t: Math.trunc(taille * r / 30), g:1, f:chiffres, m:1, cap:1.2});
-  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, Math.trunc(8 * r / 30)), f: cl ? "#333333" : "#cccccc", cap:1.2});
+  s += T(x, y - (o.unite ? 5 : 0), txt, {t: Math.trunc(taille * r / 30), g:1, f:chiffres, m:1, cap:1});
+  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, Math.trunc(8 * r / 30)), f: cl ? "#333333" : "#cccccc", cap:1});
   const [ag, coul] = age(o); if (ag) s += T(x, y + r + 5, ag, {t:7, f:coul, b:"n"});
   return s;
 }
@@ -629,8 +629,8 @@ function svgReservoir(o) {
   }
   if (p !== null) {
     const coulT = p > 0.55 ? "#ffffff" : "#1f2d3d", tt = w > 35 ? 11 : 8;
-    if (cap) s += T(x, cy - tt * 0.65 * TXT, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT}) + T(x, cy + tt * 0.65 * TXT, `${Math.round(cap * p)} m³`, {t:tt, g:1, f:coulT});
-    else s += T(x, cy, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT});
+    if (cap) s += T(x, cy - tt * 0.65, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT, cap:1}) + T(x, cy + tt * 0.65, `${Math.round(cap * p)} m³`, {t:tt, g:1, f:coulT, cap:1});
+    else s += T(x, cy, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT, cap:1});
   }
   if (cap) s += T(x, y + h + 4, `${Math.round(cap)} m³`, {t:9, f:"#666666", b:"n"});
   const lignesN = couper(o.nom, Math.max(2 * w + 30, 110), 12 * TXT);
@@ -640,10 +640,11 @@ function svgReservoir(o) {
 }
 function pageSecteur(o) {   // le nom passe à la ligne ; le cadre grandit en hauteur
   const t = TXT, val = texteValeur(o, valeur(o).v);
-  let w = Math.max(75, val.length * 14 * t * 0.29 + 12);
+  const tv = Math.min(t, 1.2);                 // la valeur grandit peu
+  let w = Math.max(75, val.length * 14 * tv * 0.29 + 12);
   const lignes = couper(o.nom, 2 * w - 16, 12 * t);
   w = Math.max(w, Math.max(...lignes.map(x => x.length)) * 12 * t * 0.29 + 10);
-  const lh = 12 * t * 1.25, vh = val ? 14 * t * 1.25 : 0;
+  const lh = 12 * t * 1.25, vh = val ? 14 * tv * 1.25 : 0;
   return {w, h: Math.max(32 * Math.max(1, 0.85 * t), (lignes.length * lh + vh) / 2 + 8), lignes, val, lh, vh};
 }
 function svgSecteur(o) {
@@ -651,7 +652,7 @@ function svgSecteur(o) {
   let s = `<rect x="${f1(x - w)}" y="${f1(y - h)}" width="${f1(2 * w)}" height="${f1(2 * h)}" fill="${al ? "#fdecea" : "#e8f5e9"}" stroke="${al ? "#d62728" : "#2e7d32"}" stroke-width="${al ? 3 : 2}"/>`;
   const hc = lignes.length * lh + vh;
   s += T(x, y - hc / 2 + lignes.length * lh / 2, lignes.join("\n"), {t:12, g:1});
-  if (val) s += T(x, y + hc / 2 - vh / 2, val, {t:14, g:1, f:COUL_ETAT[etat]});
+  if (val) s += T(x, y + hc / 2 - vh / 2, val, {t:14, g:1, f:COUL_ETAT[etat], cap:1.2});
   const [ag, coul] = age(o); if (ag) s += T(x, y + h + 3, ag, {t:8, f:coul, b:"n"});
   return s;
 }
