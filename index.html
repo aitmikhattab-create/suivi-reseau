@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.thingspeak.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0b3d5c">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Suivi Réseau Eau</title>
+<style>
+/* VOICE  outil d'exploitation, sobre, lisible au soleil
+   IDEA   tableau de supervision de station : bandeau bleu profond, feuille de schéma claire
+   PICTURE le synoptique lui-même, plein écran
+   COLOUR bleu eau profond #0b3d5c, blanc, accent orange #ff9800 ; vert / rouge / gris = états
+   TYPE   police système (hors-ligne), chiffres à chasse fixe ; LAYOUT barre du haut, vue, onglets en bas */
+:root{color-scheme:light dark;--bg:light-dark(#eef3f7,#0d1620);--carte:light-dark(#ffffff,#16222e);--ink:light-dark(#14212b,#e6eef4);
+--doux:light-dark(#5b6b78,#9db0bf);--trait:light-dark(#d5dee6,#2a3a48);--bleu:#0b3d5c;--bleu2:#145a85;--acc:#ff9800;--ok:#1a7f37;--al:#d62728}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#verrou{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px max(24px,env(safe-area-inset-left));
+background:linear-gradient(170deg,#0b3d5c 0%,#145a85 60%,#1d74a8 100%);color:#fff;text-align:center;overflow:auto}
+#verrou h1{font-size:28px;line-height:1.1;margin:14px 0 6px}
+#verrou p{max-width:34em;margin:6px auto;color:#d6e7f3}
+.goutte{width:72px;height:72px}
+.carteV{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:16px;padding:18px;margin-top:18px;width:min(100%,380px)}
+.carteV label{display:block;text-align:left;font-size:14px;margin:10px 0 4px;color:#d6e7f3}
+.carteV input{width:100%;height:48px;border-radius:10px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.18);color:#fff;padding:0 14px;font-size:18px}
+.carteV input.pin{letter-spacing:.5em;text-align:center;font-size:26px}
+.gros{display:block;width:100%;height:50px;margin-top:14px;border:0;border-radius:12px;background:#fff;color:#0b3d5c;font-weight:700}
+.lien{background:none;border:0;color:#cfe4f3;text-decoration:underline;margin-top:14px;min-height:44px}
+.msg{min-height:1.4em;margin-top:10px;color:#ffd7a8;font-size:14px}
+</style>
+<div id="verrou">
+  <svg class="goutte" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4C22 18 12 29 12 40a20 20 0 0 0 40 0C52 29 42 18 32 4z" fill="#fff" opacity=".95"/><path d="M20 42l7-7 6 5 11-12" fill="none" stroke="#0b3d5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h1>Suivi Réseau Eau</h1>
+  <p id="vSous">Supervision des canaux ThingSpeak : synoptiques, courbes et calculs.</p>
+
+  <div class="carteV" id="vImport" hidden>
+    <p style="margin-top:0">Importez le fichier « config_mobile_….json » créé sur le PC (bouton « 📱 Exporter pour mobile »).</p>
+    <label for="fic">Fichier de configuration</label>
+    <input id="fic" type="file" accept=".json,application/json" style="font-size:15px;padding:10px">
+    <label for="mdpFic">Mot de passe du fichier</label>
+    <input id="mdpFic" type="password" autocomplete="off">
+    <button class="gros" id="bImport">Importer</button>
+    <div class="msg" id="mImport" role="alert"></div>
+  </div>
+
+  <div class="carteV" id="vNouveauPin" hidden>
+    <p style="margin-top:0">Choisissez un code PIN (4 à 8 chiffres). Il protège les clés stockées sur ce téléphone.</p>
+    <label for="pin1">Nouveau code PIN</label>
+    <input id="pin1" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
+    <label for="pin2">Confirmez le code PIN</label>
+    <input id="pin2" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
+    <button class="gros" id="bPin">Enregistrer</button>
+    <div class="msg" id="mPin" role="alert"></div>
+  </div>
+
+  <div class="carteV" id="vPin" hidden>
+    <label for="pinS">Code PIN</label>
+    <input id="pinS" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
+    <button class="gros" id="bOuvrir">Ouvrir</button>
+    <div class="msg" id="mOuvrir" role="alert"></div>
+    <button class="lien" id="bOubli">Code oublié ? Effacer les données de ce téléphone</button>
+  </div>
+</div>
+
+<style>
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto 1fr auto}
+header{background:var(--bleu);color:#fff;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;display:flex;align-items:center;gap:8px}
+header select{flex:1;height:40px;border-radius:10px;border:0;background:rgba(255,255,255,.14);color:#fff;padding:0 10px;font-weight:600}
+header select option{color:#14212b}
+#titreVue{flex:1;font-weight:700;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rond{flex:none;width:44px;height:40px;border-radius:10px;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:18px;display:grid;place-items:center;position:relative}
+#badge{background:var(--al);font-weight:700;font-size:14px;width:auto;padding:0 10px}
+#badge.zero{background:rgba(255,255,255,.14)}
+#etat{font-size:12px;color:#cfe4f3;white-space:nowrap}
+.tourne{animation:tour 1s linear infinite}@keyframes tour{to{transform:rotate(360deg)}}
+main{position:relative;overflow:hidden}
+.vue{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--carte);border-top:1px solid var(--trait);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;background:none;height:58px;font-size:12px;color:var(--doux);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav button svg{width:24px;height:24px}
+nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
+:root[data-theme=dark] nav button[aria-current=page]{color:#6fb7e6}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) nav button[aria-current=page]{color:#6fb7e6}}
+</style>
+<div id="app" hidden>
+  <header>
+    <select id="choixSchema" aria-label="Schéma affiché"></select>
+    <div id="titreVue" hidden></div>
+    <span id="etat"></span>
+    <button class="rond" id="badge" aria-label="Alarmes">0</button>
+    <button class="rond" id="bMaj" aria-label="Actualiser"><span id="icMaj">⟳</span></button>
+  </header>
+  <main>
+    <style>
+    #v-syn{overflow:hidden;background:#fbfcfd;touch-action:none}
+    #syn{width:100%;height:100%;display:block;user-select:none}
+    #syn text{font-family:system-ui,"Segoe UI",Roboto,sans-serif}
+    #syn .mono{font-family:Consolas,"Roboto Mono",ui-monospace,monospace}
+    #syn .spin{animation:tour 1.25s linear infinite}
+    .aideZoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+    .aideZoom button{width:44px;height:44px;border-radius:12px;border:1px solid #c9d5df;background:#fff;color:#0b3d5c;font-size:20px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+    .vide{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#5b6b78;padding:24px}
+    </style>
+    <section class="vue" id="v-syn">
+      <svg id="syn" xmlns="http://www.w3.org/2000/svg" aria-label="Schéma synoptique"></svg>
+      <div class="vide" id="synVide" hidden>Aucun synoptique dans la configuration importée.</div>
+      <div class="aideZoom">
+        <button id="zPlus" aria-label="Zoom avant">+</button>
+        <button id="zMoins" aria-label="Zoom arrière">−</button>
+        <button id="zFit" aria-label="Tout afficher">⤢</button>
+      </div>
+    </section>
+
+    <style>
+    .pad{padding:12px 12px 24px;max-width:900px;margin:0 auto}
+    .barre{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+    .barre select{flex:1 1 200px;height:44px;border-radius:10px;border:1px solid var(--trait);background:var(--carte);padding:0 10px}
+    .seg{display:flex;border:1px solid var(--trait);border-radius:10px;overflow:hidden;background:var(--carte)}
+    .seg button{border:0;background:none;min-width:52px;height:42px;padding:0 10px;font-size:14px}
+    .seg button[aria-pressed=true]{background:var(--bleu2);color:#fff;font-weight:700}
+    .carte{background:var(--carte);border:1px solid var(--trait);border-radius:14px;padding:10px 10px 6px;margin-bottom:10px}
+    .carte h3{margin:0 2px 2px;font-size:15px;display:flex;justify-content:space-between;gap:8px}
+    .carte h3 span{font-weight:400;color:var(--doux);font-size:13px;white-space:nowrap}
+    .graph{width:100%;height:190px;display:block;touch-action:pan-y}
+    .grand{height:min(56vh,460px)}
+    .info{color:var(--doux);font-size:14px;margin:6px 2px}
+    .puces{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+    .puce{display:flex;align-items:center;gap:6px;border:1px solid var(--trait);background:var(--carte);border-radius:999px;padding:6px 12px;min-height:40px;font-size:14px}
+    .puce i{width:18px;height:4px;border-radius:2px;display:inline-block}
+    .puce[aria-pressed=false]{opacity:.45}
+    </style>
+    <section class="vue" id="v-courbes" hidden>
+      <div class="pad">
+        <div class="barre">
+          <select id="choixCanal" aria-label="Canal"></select>
+          <div class="seg" id="segC"></div>
+        </div>
+        <div id="courbesZone"></div>
+      </div>
+    </section>
+
+    <section class="vue" id="v-superpo" hidden>
+      <div class="pad">
+        <div class="barre"><div class="seg" id="segS"></div></div>
+        <div class="puces" id="puces"></div>
+        <div class="carte"><canvas class="graph grand" id="gSup"></canvas></div>
+        <p class="info" id="infoSup"></p>
+      </div>
+    </section>
+
+    <style>
+    .reg h2{font-size:16px;margin:18px 4px 8px;color:var(--doux);font-weight:600}
+    .ligne{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 4px;border-bottom:1px solid var(--trait)}
+    .ligne:last-child{border-bottom:0}
+    .ligne small{display:block;color:var(--doux)}
+    .btn{min-height:44px;border-radius:10px;border:1px solid var(--trait);background:var(--carte);padding:0 14px;font-weight:600}
+    .btn.prim{background:var(--bleu2);color:#fff;border-color:var(--bleu2)}
+    .btn.dang{color:var(--al)}
+    .reg select{height:44px;border-radius:10px;border:1px solid var(--trait);background:var(--carte);padding:0 8px}
+    </style>
+    <section class="vue" id="v-reglages" hidden>
+      <div class="pad reg">
+        <h2>Configuration</h2>
+        <div class="carte">
+          <div class="ligne"><div>Fichier importé<small id="rDate"></small></div><button class="btn prim" id="rImport">Importer…</button></div>
+          <div class="ligne"><div>Canaux<small id="rCanaux"></small></div></div>
+          <div class="ligne"><div>Actualisation automatique</div>
+            <select id="rPeriode" aria-label="Période d'actualisation"><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></div>
+        </div>
+        <h2>Sécurité</h2>
+        <div class="carte">
+          <div class="ligne"><div>Verrouiller maintenant<small>Verrouillage auto. après 5 min en arrière-plan</small></div><button class="btn" id="rVerrou">🔒</button></div>
+          <div class="ligne"><div>Changer le code PIN</div><button class="btn" id="rPin">Changer</button></div>
+          <div class="ligne"><div>Effacer les données de ce téléphone<small>Clés, canaux et synoptiques</small></div><button class="btn dang" id="rEffacer">Effacer</button></div>
+        </div>
+        <h2>À propos</h2>
+        <div class="carte">
+          <div class="ligne"><div>Version de l'application<small id="rVersion"></small></div></div>
+          <div class="ligne"><div><small>Les données vont directement du téléphone à ThingSpeak (connexion chiffrée). Aucune clé n'est stockée sur le site. Utilisez uniquement des clés de lecture.</small></div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <nav>
+    <button data-vue="syn" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="7" rx="1"/><circle cx="17" cy="7.5" r="3.5"/><path d="M9 7.5h4.5M6 11v5h11v-5"/><rect x="13" y="16" width="8" height="4" rx="1"/></svg>Synoptique</button>
+    <button data-vue="courbes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18M4 16l5-6 4 3 7-8"/></svg>Courbes</button>
+    <button data-vue="superpo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18M4 15l5-4 4 2 7-6"/><path d="M4 18l5-2 4 1 7-4" stroke-dasharray="3 2"/></svg>Superposition</button>
+    <button data-vue="reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Réglages</button>
+  </nav>
+</div>
+
+<style>
+#voile{position:fixed;inset:0;background:rgba(0,0,0,.35)}
+#feuille{position:fixed;left:0;right:0;bottom:0;max-height:75vh;overflow:auto;background:var(--carte);border-radius:18px 18px 0 0;
+padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.25)}
+#feuille .poignee{width:44px;height:5px;border-radius:3px;background:var(--trait);margin:0 auto 10px}
+#feuille h2{margin:4px 0 2px;font-size:20px}
+.grosChiffre{font:700 34px/1.1 Consolas,"Roboto Mono",ui-monospace,monospace;margin:8px 0}
+.etiq{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700;color:#fff}
+.det{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+.det td{padding:7px 2px;border-bottom:1px solid var(--trait);vertical-align:top}
+.det td:first-child{color:var(--doux);width:38%}
+.det td.num{text-align:right;white-space:nowrap;font-family:Consolas,ui-monospace,monospace}
+.alarmeL{display:flex;justify-content:space-between;gap:10px;padding:12px 2px;border-bottom:1px solid var(--trait);width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left}
+</style>
+<div id="voile" hidden></div>
+<div id="feuille" hidden role="dialog" aria-modal="true"><div class="poignee"></div><div id="feuilleC"></div></div>
+
+<script>
+{
+"use strict";
+const VERSION = "1.0.0 (décembre 2026)";
+const API = "https://api.thingspeak.com";
+const CLE_COFFRE = "srs_coffre_v1";
+const VIEUX = 2 * 3600e3;
+const COULEURS = ["#1f77b4","#d62728","#2ca02c","#ff7f0e","#9467bd","#8c564b","#e377c2","#17becf"];
+const COUL_ETAT = {ok:"#1a7f37",alarme:"#d62728",vieux:"#8a8a8a",vide:"#8a8a8a"};
+const DEMI = {reservoir:[60,45],secteur:[75,30],indicateur:[36,36],calcul:[36,36],pompe:[28,28],texte:[40,12]};
+const COUL_DEFAUT = {indicateur:"#111111",calcul:"#1a237e",conduite:"#2a6db0"};
+const TYPES = {reservoir:"Réservoir",secteur:"Secteur",indicateur:"Indicateur",pompe:"Pompe",calcul:"Calcul (Σ)",conduite:"Conduite",texte:"Texte"};
+const $ = id => document.getElementById(id);
+
+/* ---------------- état ---------------- */
+let cfg = null, pinSession = null, importEnAttente = null;
+let valeurs = new Map();              // "cid|field" -> [valeur, ms]
+let schema = "", vueCourante = "syn", minuteur = null, enCours = false, cacheHisto = new Map();
+let derniereMaj = 0, cacheheHidden = 0;
+
+/* ---------------- utilitaires ---------------- */
+const num = s => { if (s === null || s === undefined) return null; const t = String(s).trim().replace(",", "."); if (t === "") return null; const v = Number(t); return Number.isFinite(v) ? v : null; };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const b64e = u => { let s = ""; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
+const masquer = id => { id = String(id); return "•".repeat(Math.max(3, id.length - 2)) + id.slice(-2); };
+const affId = id => cfg && cfg.masquer_id && id ? masquer(id) : String(id ?? "");
+const p2 = n => String(n).padStart(2, "0");
+const dateTxt = ms => { const d = new Date(ms); return `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+function ageTxt(ms, court) {
+  const m = Math.floor((Date.now() - ms) / 60000);
+  const t = m < 1 ? "< 1 min" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m/60)} h` : `${Math.floor(m/1440)} j`;
+  return court ? t : `il y a ${t}`;
+}
+const ctxMesure = document.createElement("canvas").getContext("2d");
+function largeur(txt, taille, gras) { ctxMesure.font = `${gras ? "bold " : ""}${taille}px system-ui, sans-serif`; return ctxMesure.measureText(txt).width; }
+function couleurValide(c) {
+  c = String(c || "").trim(); if (!c) return null;
+  ctxMesure.fillStyle = "#010203"; ctxMesure.fillStyle = c;
+  const r = ctxMesure.fillStyle;
+  return (r === "#010203" && c.toLowerCase() !== "#010203") ? null : r;
+}
+function claire(c) {
+  const h = couleurValide(c) || "#000000";
+  if (!h.startsWith("#") || h.length < 7) return false;
+  const r = parseInt(h.slice(1,3),16), g = parseInt(h.slice(3,5),16), b = parseInt(h.slice(5,7),16);
+  return (0.299*r + 0.587*g + 0.114*b) / 255 > 0.55;
+}
+
+/* ---------------- chiffrement ---------------- */
+const enc = new TextEncoder();
+async function pbkdf2(mdp, sel, iter, bits) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(mdp), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2", hash:"SHA-256", salt:sel, iterations:iter}, base, bits));
+}
+async function dechiffrerExport(obj, mdp) {
+  if (!obj || obj.format !== "thingspeak-mobile-1") throw new Error("Ce fichier n'est pas une configuration mobile.");
+  const sel = b64(obj.sel), nonce = b64(obj.nonce), ct = b64(obj.donnees), tag = b64(obj.tag);
+  const cle = await pbkdf2(mdp, sel, obj.iter, 512);
+  const hm = {name:"HMAC", hash:"SHA-256"};
+  const ke = await crypto.subtle.importKey("raw", cle.slice(0,32), hm, false, ["sign"]);
+  const km = await crypto.subtle.importKey("raw", cle.slice(32), hm, false, ["verify"]);
+  const tout = new Uint8Array(sel.length + nonce.length + ct.length);
+  tout.set(sel); tout.set(nonce, sel.length); tout.set(ct, sel.length + nonce.length);
+  if (!await crypto.subtle.verify("HMAC", km, tag, tout)) throw new Error("Mot de passe incorrect (ou fichier modifié).");
+  const n = Math.ceil(ct.length / 32), clair = new Uint8Array(ct.length);
+  for (let d = 0; d < n; d += 2048) {
+    const lot = [];
+    for (let i = d; i < Math.min(n, d + 2048); i++) {
+      const m = new Uint8Array(20); m.set(nonce); new DataView(m.buffer).setUint32(16, i);
+      lot.push(crypto.subtle.sign("HMAC", ke, m));
+    }
+    const blocs = await Promise.all(lot);
+    blocs.forEach((b, j) => { const u = new Uint8Array(b), o = (d + j) * 32;
+      for (let k = 0; k < 32 && o + k < ct.length; k++) clair[o + k] = ct[o + k] ^ u[k]; });
+  }
+  const flux = new Blob([clair]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return JSON.parse(await new Response(flux).text());
+}
+async function cleAES(pin, sel) {
+  const bits = await pbkdf2(pin, sel, 250000, 256);
+  return crypto.subtle.importKey("raw", bits, "AES-GCM", false, ["encrypt","decrypt"]);
+}
+async function sauverCoffre() {
+  const sel = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const k = await cleAES(pinSession, sel);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, k, enc.encode(JSON.stringify(cfg))));
+  try { localStorage.setItem(CLE_COFFRE, JSON.stringify({sel:b64e(sel), iv:b64e(iv), ct:b64e(ct)})); }
+  catch (e) { alerteInfo("Stockage plein : la configuration n'a pas pu être enregistrée sur ce téléphone (image de fond trop lourde ?)."); }
+}
+async function ouvrirCoffre(pin) {
+  const c = JSON.parse(localStorage.getItem(CLE_COFFRE));
+  const k = await cleAES(pin, b64(c.sel));
+  const clair = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64(c.iv)}, k, b64(c.ct));
+  return JSON.parse(new TextDecoder().decode(clair));
+}
+const coffreExiste = () => { try { return !!localStorage.getItem(CLE_COFFRE); } catch (e) { return false; } };
+
+/* ---------------- écran de verrouillage ---------------- */
+function montrer(id) { for (const x of ["vImport","vNouveauPin","vPin"]) $(x).hidden = x !== id; }
+function verrouiller() {
+  cfg = null; pinSession = null; valeurs = new Map(); cacheHisto = new Map();
+  clearTimeout(minuteur); fermerFeuille();
+  $("app").hidden = true; $("verrou").hidden = false;
+  if (coffreExiste()) { montrer("vPin"); $("vSous").textContent = "Application verrouillée."; $("pinS").value = ""; setTimeout(() => $("pinS").focus(), 50); }
+  else { montrer("vImport"); $("vSous").textContent = "Première utilisation sur ce téléphone."; }
+}
+let echecs = 0, bloqueJusqua = 0;
+$("bOuvrir").onclick = async () => {
+  if (Date.now() < bloqueJusqua) { $("mOuvrir").textContent = `Trop d'essais : patientez ${Math.ceil((bloqueJusqua - Date.now())/1000)} s.`; return; }
+  const pin = $("pinS").value.trim();
+  $("mOuvrir").textContent = "Vérification…";
+  try { cfg = await ouvrirCoffre(pin); pinSession = pin; echecs = 0; $("mOuvrir").textContent = ""; demarrer(); }
+  catch (e) { echecs++; if (echecs >= 5) { bloqueJusqua = Date.now() + 30000 * (echecs - 4); }
+    $("mOuvrir").textContent = "Code PIN incorrect."; $("pinS").value = ""; }
+};
+$("pinS").addEventListener("keydown", e => { if (e.key === "Enter") $("bOuvrir").click(); });
+$("bOubli").onclick = () => effacerTout();
+function effacerTout() {
+  if (!confirmer("Effacer toutes les données de l'application sur ce téléphone ? Il faudra réimporter le fichier de configuration.")) return;
+  try { localStorage.removeItem(CLE_COFFRE); } catch (e) {}
+  verrouiller();
+}
+function confirmer(txt) { try { return window.confirm(txt); } catch (e) { return true; } }
+
+$("bImport").onclick = async () => {
+  const f = $("fic").files[0], m = $("mImport");
+  if (!f) { m.textContent = "Choisissez le fichier."; return; }
+  m.textContent = "Déchiffrement…";
+  try {
+    const obj = JSON.parse(await f.text());
+    const c = await dechiffrerExport(obj, $("mdpFic").value);
+    $("mdpFic").value = ""; $("fic").value = "";
+    m.textContent = "";
+    if (pinSession) { appliquerImport(c); await sauverCoffre(); demarrer(); return; }
+    importEnAttente = c; montrer("vNouveauPin"); $("vSous").textContent = "Fichier déchiffré. Dernière étape :";
+    setTimeout(() => $("pin1").focus(), 50);
+  } catch (e) { m.textContent = e.message || "Fichier illisible."; }
+};
+function appliquerImport(c) {
+  const prefs = cfg && cfg.prefs ? cfg.prefs : {periode: 30};
+  cfg = c; cfg.prefs = prefs; valeurs = new Map(); cacheHisto = new Map();
+}
+$("bPin").onclick = async () => {
+  const a = $("pin1").value.trim(), b = $("pin2").value.trim(), m = $("mPin");
+  if (!/^\d{4,8}$/.test(a)) { m.textContent = "4 à 8 chiffres."; return; }
+  if (a !== b) { m.textContent = "Les deux codes sont différents."; return; }
+  m.textContent = "Chiffrement…";
+  if (importEnAttente) { appliquerImport(importEnAttente); importEnAttente = null; }
+  pinSession = a; await sauverCoffre();
+  $("pin1").value = $("pin2").value = ""; m.textContent = "";
+  demarrer();
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { cacheheHidden = Date.now(); clearTimeout(minuteur); }
+  else if (cfg) {
+    if (Date.now() - cacheheHidden > 5 * 60e3 && cacheheHidden) verrouiller();
+    else actualiser();
+  }
+});
+
+/* ---------------- démarrage et navigation ---------------- */
+function demarrer() {
+  $("verrou").hidden = true; $("app").hidden = false;
+  const noms = Object.keys(cfg.synoptiques || {}).sort((a, b) => a.localeCompare(b, "fr"));
+  schema = noms.includes(cfg.courant) ? cfg.courant : (noms[0] || "");
+  const sel = $("choixSchema"); sel.innerHTML = "";
+  for (const n of noms) { const o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); }
+  sel.value = schema;
+  remplirReglages(); remplirCanaux(); construireSeg();
+  allerVue(vueCourante);
+  dessinerSyn(true);
+  actualiser();
+}
+$("choixSchema").onchange = e => { schema = e.target.value; dessinerSyn(true); actualiser(); };
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => allerVue(b.dataset.vue));
+function allerVue(v) {
+  vueCourante = v;
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-current", b.dataset.vue === v ? "page" : "false"));
+  for (const x of ["syn","courbes","superpo","reglages"]) $("v-" + x).hidden = x !== v;
+  const titres = {courbes:"Courbes", superpo:"Superposition", reglages:"Réglages"};
+  $("choixSchema").hidden = v !== "syn"; $("titreVue").hidden = v === "syn"; $("titreVue").textContent = titres[v] || "";
+  if (v === "courbes") chargerCourbes();
+  if (v === "superpo") chargerSuperpo();
+  if (v === "syn") ajusterVue();
+}
+$("bMaj").onclick = () => { cacheHisto = new Map(); actualiser(true); if (vueCourante === "courbes") chargerCourbes(); if (vueCourante === "superpo") chargerSuperpo(); };
+
+/* ---------------- ThingSpeak ---------------- */
+function cleDe(cid) { const c = (cfg.canaux || []).find(x => String(x.id) === String(cid)); return c ? c.cle || "" : ""; }
+async function lireCanal(cid, params) {
+  const q = new URLSearchParams(params); const cle = cleDe(cid); if (cle) q.set("api_key", cle);
+  const r = await fetch(`${API}/channels/${encodeURIComponent(cid)}/feeds.json?${q}`, {cache:"no-store", referrerPolicy:"no-referrer"});
+  if (!r.ok) throw new Error(`canal ${affId(cid)} : HTTP ${r.status}`);
+  const d = await r.json();
+  if (d === -1 || !d || typeof d !== "object") throw new Error(`canal ${affId(cid)} : accès refusé`);
+  return d;
+}
+function objetsSchema() { const s = cfg && cfg.synoptiques ? cfg.synoptiques[schema] : null; return s ? (s.objets || []) : []; }
+const termes = o => (o.termes || []).filter(t => t.canal && t.champ);
+function canauxSchema() {
+  const ids = new Set();
+  for (const o of objetsSchema()) { if (o.canal) ids.add(String(o.canal)); for (const t of termes(o)) ids.add(String(t.canal)); }
+  return [...ids];
+}
+async function actualiser(manuel) {
+  clearTimeout(minuteur);
+  if (!cfg || enCours) return;
+  const ids = canauxSchema();
+  if (!ids.length) { planifier(); return; }
+  enCours = true; $("icMaj").classList.add("tourne");
+  const erreurs = [];
+  await Promise.all(ids.map(async cid => {
+    try {
+      const d = await lireCanal(cid, {results: 20});
+      const ch = d.channel || {}, feeds = d.feeds || [];
+      for (let i = 1; i <= 8; i++) {
+        const f = "field" + i;
+        if (ch[f]) { cfg.noms = cfg.noms || {}; cfg.noms[`${cid}|${f}`] = ch[f]; }
+        for (let j = feeds.length - 1; j >= 0; j--) {
+          const v = num(feeds[j][f]);
+          if (v !== null) { valeurs.set(`${cid}|${f}`, [v, Date.parse(feeds[j].created_at)]); break; }
+        }
+      }
+    } catch (e) { erreurs.push(e.message); }
+  }));
+  enCours = false; $("icMaj").classList.remove("tourne");
+  derniereMaj = Date.now();
+  $("etat").textContent = erreurs.length ? "⚠ réseau" : new Date().toTimeString().slice(0, 5);
+  if (erreurs.length && manuel) alerteInfo("Erreur de lecture : " + erreurs.join(" ; "));
+  dessinerSyn(false);
+  planifier();
+}
+function planifier() {
+  clearTimeout(minuteur);
+  const s = Math.max(15, num(cfg && cfg.prefs && cfg.prefs.periode) || 30);
+  minuteur = setTimeout(() => { if (!document.hidden) actualiser(); }, s * 1000);
+}
+
+/* ---------------- valeurs des objets (identique au PC) ---------------- */
+function mesure(o) {
+  if (o.type === "calcul") {
+    const ts = termes(o); if (!ts.length) return null;
+    let tot = 0, ancien = null;
+    for (const t of ts) { const r = valeurs.get(`${t.canal}|${t.champ}`); if (!r) return null;
+      tot += t.signe === "-" ? -r[0] : r[0]; if (ancien === null || r[1] < ancien) ancien = r[1]; }
+    return [tot, ancien];
+  }
+  if (!o.canal || !o.champ) return null;
+  return valeurs.get(`${o.canal}|${o.champ}`) || null;
+}
+const lie = o => !!(o.canal || (o.termes && o.termes.length));
+function valeur(o) {
+  const r = mesure(o); if (!r) return {v:null, etat:"vide"};
+  const [v, t] = r, bas = num(o.bas), haut = num(o.haut);
+  if ((bas !== null && v < bas) || (haut !== null && v > haut)) return {v, etat:"alarme"};
+  if (Date.now() - t > VIEUX) return {v, etat:"vieux"};
+  return {v, etat:"ok"};
+}
+function age(o, court) { const r = mesure(o); if (!r) return ["", ""]; return [ageTxt(r[1], court), Date.now() - r[1] > VIEUX ? "#e65100" : "#777777"]; }
+function nombre(o, v) { let d = num(o.dec); d = d === null ? 1 : Math.max(0, Math.min(6, Math.trunc(d))); return v.toFixed(d); }
+function texteValeur(o, v) { if (v === null) return lie(o) ? "—" : ""; return `${nombre(o, v)} ${o.unite || ""}`.trim(); }
+function etatPompe(o) { const {v, etat} = valeur(o); if (v === null) return "inconnu"; if (etat === "vieux") return "vieux"; const s = num(o.seuil); return v >= (s === null ? 0.5 : s) ? "marche" : "arret"; }
+function nomChamp(cid, f) { return (cfg.noms && cfg.noms[`${cid}|${f}`]) || `${affId(cid)}/${f}`; }
+function formule(o) {
+  return termes(o).map((t, i) => { const r = valeurs.get(`${t.canal}|${t.champ}`); const val = r ? nombre(o, r[0]) : "?";
+    const s = t.signe === "-" ? "− " : (i ? "+ " : ""); return `${s}${nomChamp(t.canal, t.champ)} (${val})`; }).join(" ") || "aucun terme";
+}
+
+/* ---------------- géométrie (identique au PC) ---------------- */
+let ECH = 1;
+function capacite(o) { const c = num(o.capacite); if (c && c > 0) return c; const m = /\bR\s*-?\s*(\d{2,6})\b/i.exec(String(o.nom || "")); return m ? Number(m[1]) : null; }
+function forme(o) { const f = String(o.forme || "").toLowerCase(); return f.startsWith("sur") ? "sur" : f.startsWith("cyl") ? "cyl" : "rect"; }
+function dims0(o) {
+  if (o.type === "reservoir") {
+    const cap = capacite(o); const cmax = Math.max(0, ...objetsSchema().filter(p => p.type === "reservoir").map(p => capacite(p) || 0));
+    let w = 60, h = 45; if (cap && cmax) { const k = Math.sqrt(cap / cmax); w = 18 + 52 * k; h = 15 + 40 * k; }
+    const f = forme(o); if (f === "rect") return [w * 1.25 * 0.75, h * 0.7]; if (f === "sur") return [w * 0.8, h * 1.4]; return [w * 0.85, h];
+  }
+  return DEMI[o.type] || [20, 20];
+}
+function dims(o) { const [w, h] = dims0(o); return [w * ECH, h * ECH]; }
+function bord(o, tx, ty) {
+  let [w, h] = dims(o); w += 4; h += 4;
+  const dx = tx - o.x, dy = ty - o.y; if (!dx && !dy) return [o.x, o.y];
+  if (o.type === "indicateur" || o.type === "calcul" || o.type === "pompe") { const d = Math.hypot(dx, dy); return [o.x + dx * w / d, o.y + dy * w / d]; }
+  const s = Math.min(dx ? w / Math.abs(dx) : Infinity, dy ? h / Math.abs(dy) : Infinity);
+  return [o.x + dx * s, o.y + dy * s];
+}
+function catmull(P, n = 14) {
+  if (P.length < 3) return P.map(q => [q[0], q[1]]);
+  const out = [];
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[Math.max(i - 1, 0)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(i + 2, P.length - 1)];
+    for (let k = 0; k < n; k++) { const t = k / n;
+      out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t ** 3))); }
+  }
+  out.push([P[P.length - 1][0], P[P.length - 1][1]]); return out;
+}
+function chemin(o, objs) {
+  const a = objs.get(o.de), b = objs.get(o.a); if (!a || !b) return null;
+  const ctrl = (o.pts || []).map(q => [q[0], q[1]]);
+  const vb = ctrl.length ? ctrl[0] : [b.x, b.y], va = ctrl.length ? ctrl[ctrl.length - 1] : [a.x, a.y];
+  return catmull([bord(a, vb[0], vb[1]), ...ctrl, bord(b, va[0], va[1])]);
+}
+function longueurs(poly) { const c = [0]; for (let i = 1; i < poly.length; i++) c.push(c[i - 1] + Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1])); return c; }
+function pointA(poly, cum, t) {
+  const L = cum[cum.length - 1] * t; let lo = 1, hi = cum.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < L) lo = m + 1; else hi = m; }
+  const j = Math.max(1, Math.min(lo, cum.length - 1)), seg = (cum[j] - cum[j - 1]) || 1, u = (L - cum[j - 1]) / seg;
+  return [poly[j - 1][0] + (poly[j][0] - poly[j - 1][0]) * u, poly[j - 1][1] + (poly[j][1] - poly[j - 1][1]) * u];
+}
+
+/* ---------------- dessin SVG du synoptique ---------------- */
+const f1 = n => Math.round(n * 10) / 10;
+function T(x, y, txt, o = {}) {
+  const base = {s:"auto", n:"hanging", c:"central"}[o.b || "c"];
+  return `<text x="${f1(x)}" y="${f1(y)}" font-size="${o.t || 10}" ${o.g ? 'font-weight="bold"' : ""} fill="${o.f || "#1f2d3d"}" text-anchor="${o.a || "middle"}" dominant-baseline="${base}"${o.m ? ' class="mono"' : ""}>${esc(txt)}</text>`;
+}
+function arcPath(cx, cy, r, a0, a1) { // degrés, sens horaire à l'écran
+  const p = a => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1); const grand = (a1 - a0) % 360 > 180 ? 1 : 0;
+  return `M${f1(x0)} ${f1(y0)} A${f1(r)} ${f1(r)} 0 ${grand} 1 ${f1(x1)} ${f1(y1)}`;
+}
+function cercle(o, x, y, r, v, etat, p) {
+  const fond = couleurValide(o.couleur) || COUL_DEFAUT[o.type] || "#111111", cl = claire(fond);
+  const bordC = {ok:"#2e7d32", alarme:"#d62728"}[etat] || "#777777";
+  const chiffres = cl ? ({ok:"#1b5e20", alarme:"#c62828"}[etat] || "#555555") : ({ok:"#3cff3c", alarme:"#ff4d4d"}[etat] || "#aaaaaa");
+  let s = `<circle cx="${x}" cy="${f1(y)}" r="${r}" fill="${fond}" stroke="${bordC}" stroke-width="3"/>`;
+  if (p !== null && p !== undefined && p > 0) s += `<path d="${arcPath(x, y, r + 4, -90, -90 + 359.9 * p)}" fill="none" stroke="#4a90d9" stroke-width="4"/>`;
+  const txt = v !== null ? nombre(o, v) : "—", taille = txt.length <= 5 ? 13 : txt.length <= 7 ? 11 : 9;
+  s += T(x, y - (o.unite ? 5 : 0), txt, {t: Math.trunc(taille * r / 30), g:1, f:chiffres, m:1});
+  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, Math.trunc(8 * r / 30)), f: cl ? "#333333" : "#cccccc"});
+  const [ag, coul] = age(o); if (ag) s += T(x, y + r + 5, ag, {t:7, f:coul, b:"n"});
+  return s;
+}
+function svgReservoir(o) {
+  const x = o.x, y = o.y, [w, h] = dims0(o), {v, etat} = valeur(o), lo = num(o.min), hi = num(o.max), cap = capacite(o);
+  let p = null; if (v !== null && lo !== null && hi !== null && hi > lo) p = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+  const eau = etat === "alarme" ? "#e57373" : "#4a90d9", trait = "#34495e", vide = "#f4f8fc", toit = "#dfe9f3";
+  let s = "", haut, cy;
+  const cuve = (x1, y1, x2, y2) => { let r = `<rect x="${f1(x1)}" y="${f1(y1)}" width="${f1(x2 - x1)}" height="${f1(y2 - y1)}" fill="${vide}" stroke="${trait}" stroke-width="2"/>`;
+    if (p) { const ye = y2 - (y2 - y1) * p; r += `<rect x="${f1(x1 + 2)}" y="${f1(ye)}" width="${f1(x2 - x1 - 4)}" height="${f1(y2 - 2 - ye)}" fill="${eau}"/><line x1="${f1(x1 + 2)}" y1="${f1(ye)}" x2="${f1(x2 - 2)}" y2="${f1(ye)}" stroke="#a9d0f5" stroke-width="2"/>`; }
+    return r; };
+  const f = forme(o);
+  if (f === "rect") {
+    const x1 = x - w, y1 = y - h, x2 = x + w, y2 = y + h;
+    s += cuve(x1, y1, x2, y2) + `<rect x="${f1(x1 - 5)}" y="${f1(y1 - 6)}" width="${f1(x2 - x1 + 10)}" height="6" fill="${trait}"/>`;
+    const gy = y + h * 0.2;
+    for (const [xa, xb] of [[x1 - 22, x1], [x2, x2 + 22]]) {
+      s += `<line x1="${f1(xa)}" y1="${f1(gy)}" x2="${f1(xb)}" y2="${f1(gy)}" stroke="#8d6e63" stroke-width="2"/>`;
+      for (let k = Math.trunc(xa) + 4; k < xb; k += 6) s += `<line x1="${k}" y1="${f1(gy)}" x2="${k - 5}" y2="${f1(gy + 5)}" stroke="#8d6e63"/>`;
+    }
+    haut = y1 - 6; cy = y;
+  } else if (f === "cyl") {
+    const e = Math.max(5, w * 0.22), x1 = x - w, x2 = x + w, yt = y - h + e, yb = y + h - e;
+    s += `<rect x="${f1(x1)}" y="${f1(yt)}" width="${f1(2 * w)}" height="${f1(yb - yt)}" fill="${vide}"/><ellipse cx="${x}" cy="${f1(yb)}" rx="${f1(w)}" ry="${f1(e)}" fill="${vide}"/>`;
+    if (p) { const ye = yb - (yb - yt) * p;
+      s += `<rect x="${f1(x1)}" y="${f1(ye)}" width="${f1(2 * w)}" height="${f1(yb - ye)}" fill="${eau}"/><ellipse cx="${x}" cy="${f1(yb)}" rx="${f1(w)}" ry="${f1(e)}" fill="${eau}"/><ellipse cx="${x}" cy="${f1(ye)}" rx="${f1(w - 1)}" ry="${f1(e)}" fill="#7fb3e8" stroke="#a9d0f5"/>`; }
+    s += `<line x1="${f1(x1)}" y1="${f1(yt)}" x2="${f1(x1)}" y2="${f1(yb)}" stroke="${trait}" stroke-width="2"/><line x1="${f1(x2)}" y1="${f1(yt)}" x2="${f1(x2)}" y2="${f1(yb)}" stroke="${trait}" stroke-width="2"/>`;
+    s += `<path d="M${f1(x1)} ${f1(yb)} A${f1(w)} ${f1(e)} 0 0 0 ${f1(x2)} ${f1(yb)}" fill="none" stroke="${trait}" stroke-width="2"/>`;
+    s += `<ellipse cx="${x}" cy="${f1(yt)}" rx="${f1(w)}" ry="${f1(e)}" fill="${p === null || p < 0.97 ? toit : "#7fb3e8"}" stroke="${trait}" stroke-width="2"/>`;
+    haut = yt - e; cy = (yt + yb) / 2 + e * 0.3;
+  } else {
+    const th = h * 0.36, ty = y - h + th * 1.5, x1 = x - w, x2 = x + w, y1 = ty - th, y2 = ty + th, cb = y2 + th * 0.6, cw = Math.max(5, w * 0.22);
+    s += `<polygon points="${f1(x1)},${f1(y2)} ${f1(x2)},${f1(y2)} ${f1(x + w * 0.3)},${f1(cb)} ${f1(x - w * 0.3)},${f1(cb)}" fill="${p ? eau : vide}" stroke="${trait}" stroke-width="2"/>`;
+    s += `<rect x="${f1(x - cw)}" y="${f1(cb)}" width="${f1(2 * cw)}" height="${f1(y + h - cb)}" fill="#cfd8dc" stroke="${trait}" stroke-width="2"/>`;
+    for (let k = 1; k < 4; k++) { const yk = cb + (y + h - cb) * k / 4; s += `<line x1="${f1(x - cw)}" y1="${f1(yk)}" x2="${f1(x + cw)}" y2="${f1(yk)}" stroke="#90a4ae"/>`; }
+    s += `<line x1="${f1(x - cw * 2.6)}" y1="${f1(y + h)}" x2="${f1(x + cw * 2.6)}" y2="${f1(y + h)}" stroke="#8d6e63" stroke-width="3"/>`;
+    s += cuve(x1, y1, x2, y2) + `<path d="M${f1(x1)} ${f1(y1)} A${f1(w)} ${f1(th * 0.5)} 0 0 1 ${f1(x2)} ${f1(y1)} Z" fill="${toit}" stroke="${trait}" stroke-width="2"/>`;
+    haut = y1 - th * 0.5; cy = ty;
+  }
+  if (p !== null) {
+    const coulT = p > 0.55 ? "#ffffff" : "#1f2d3d", tt = w > 35 ? 9 : 7;
+    if (cap) s += T(x, cy - tt * 0.6, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT}) + T(x, cy + tt * 0.7, `${Math.round(cap * p)} m³`, {t:tt, g:1, f:coulT});
+    else s += T(x, cy, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT});
+  }
+  if (cap) s += T(x, y + h + 4, `${Math.round(cap)} m³`, {t:8, f:"#666666", b:"n"});
+  s += T(x, haut - 4, o.nom, {t:10, g:1, b:"s"});
+  if (lie(o)) s += cercle(o, x, haut - 66, 26, v, etat, p);
+  return s;
+}
+function svgSecteur(o) {
+  const x = o.x, y = o.y, [w, h] = DEMI.secteur, {v, etat} = valeur(o), al = etat === "alarme";
+  let s = `<rect x="${x - w}" y="${y - h}" width="${2 * w}" height="${2 * h}" fill="${al ? "#fdecea" : "#e8f5e9"}" stroke="${al ? "#d62728" : "#2e7d32"}" stroke-width="${al ? 3 : 2}"/>`;
+  const val = texteValeur(o, v);
+  s += T(x, y - (val ? 9 : 0), o.nom, {t:10, g:1});
+  if (val) s += T(x, y + 11, val, {t:11, g:1, f:COUL_ETAT[etat]});
+  const [ag, coul] = age(o); if (ag) s += T(x, y + h + 3, ag, {t:7, f:coul, b:"n"});
+  return s;
+}
+function svgIndicateur(o) { const r = DEMI.indicateur[0], {v, etat} = valeur(o); return T(o.x, o.y - r - 5, o.nom, {t:9, g:1, b:"s"}) + cercle(o, o.x, o.y, r, v, etat); }
+function svgCalcul(o) {
+  const x = o.x, y = o.y, r = DEMI.calcul[0], {v, etat} = valeur(o), bx = x + r * 0.78, by = y - r * 0.78;
+  return T(x, y - r - 5, o.nom, {t:9, g:1, b:"s"}) + `<circle cx="${x}" cy="${y}" r="${r + 5}" fill="none" stroke="#ff9800" stroke-width="1.5" stroke-dasharray="4 3"/>`
+    + cercle(o, x, y, r, v, etat) + `<circle cx="${f1(bx)}" cy="${f1(by)}" r="10" fill="#ff9800" stroke="#fff" stroke-width="2"/>` + T(bx, by, "Σ", {t:10, g:1, f:"#fff"});
+}
+function svgPompe(o) {
+  const x = o.x, y = o.y, r = DEMI.pompe[0], {v} = valeur(o), st = etatPompe(o);
+  const fond = {marche:"#2e7d32", arret:"#c62828"}[st] || "#9e9e9e";
+  let s = T(x, y - r - 10, o.nom, {t:9, g:1, b:"s"});
+  if (st === "marche") s += `<g class="spin" style="transform-origin:${x}px ${y}px"><path d="${arcPath(x, y, r + 6, -90, 0)}" fill="none" stroke="#43a047" stroke-width="3"/></g>`;
+  s += `<circle cx="${x}" cy="${y}" r="${r}" fill="${fond}" stroke="#1f2d3d" stroke-width="2"/>`;
+  const a = (num(o.orient) || 0) * Math.PI / 180;
+  const pts = [[r * 0.78, 0], [-r * 0.45, -r * 0.62], [-r * 0.45, r * 0.62]].map(([px, py]) => `${f1(x + px * Math.cos(a) - py * Math.sin(a))},${f1(y + px * Math.sin(a) + py * Math.cos(a))}`).join(" ");
+  s += `<polygon points="${pts}" fill="#fff"/>`;
+  s += T(x, y + r + 9, {marche:"EN MARCHE", arret:"ARRÊT", vieux:"? donnée ancienne", inconnu:"—"}[st], {t:9, g:1, b:"n", f:{marche:"#2e7d32", arret:"#c62828"}[st] || "#777777"});
+  if (v !== null) { s += T(x, y + r + 24, texteValeur(o, v), {t:8, f:"#555555", b:"n"}); const [ag, coul] = age(o); s += T(x, y + r + 37, ag, {t:7, f:coul, b:"n"}); }
+  return s;
+}
+function svgTexte(o) { const t = num(o.taille); return T(o.x, o.y, o.nom, {t: t ? Math.trunc(t) : 14, g:1}); }
+let pointsAnim = [];
+function svgConduite(o, objs) {
+  const poly = chemin(o, objs); if (!poly) return "";
+  const {v, etat} = valeur(o), coul = etat === "alarme" ? "#d62728" : (couleurValide(o.couleur) || "#2a6db0");
+  const n = poly.length, [xa, ya] = poly[n - 2], [xb, yb] = poly[n - 1], L = Math.hypot(xb - xa, yb - ya) || 1, ux = (xb - xa) / L, uy = (yb - ya) / L;
+  const corps = poly.slice(0, -1).concat([[xb - ux * 11, yb - uy * 11]]);
+  let s = `<polyline points="${corps.map(q => f1(q[0]) + "," + f1(q[1])).join(" ")}" fill="none" stroke="${coul}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  s += `<polygon points="${f1(xb)},${f1(yb)} ${f1(xb - ux * 15 - uy * 8)},${f1(yb - uy * 15 + ux * 8)} ${f1(xb - ux * 15 + uy * 8)},${f1(yb - uy * 15 - ux * 8)}" fill="${coul}"/>`;
+  const cum = longueurs(poly);
+  if (v !== null && v !== 0 && etat !== "vieux") {
+    const nb = Math.max(2, Math.trunc(cum[cum.length - 1] / 45));
+    for (let k = 0; k < nb; k++) { const id = `pt${pointsAnim.length}`; pointsAnim.push({id, poly, cum, k: k / nb, sens: v > 0 ? 1 : -1}); s += `<circle id="${id}" r="3" fill="#fff"/>`; }
+  }
+  let txt = texteValeur(o, v); if (v !== null) txt += `  (${age(o, true)[0]})`;
+  if (o.nom) txt = txt ? `${o.nom} : ${txt}` : o.nom;
+  if (txt) { const [mx, my] = pointA(poly, cum, 0.5), lw = largeur(txt, 9, true);
+    s += `<rect x="${f1(mx - lw / 2 - 4)}" y="${f1(my - 16 - 8)}" width="${f1(lw + 8)}" height="16" fill="#fff" stroke="${coul}"/>` + T(mx, my - 16, txt, {t:9, g:1, f:COUL_ETAT[etat]}); }
+  return s;
+}
+let fondImg = null;
+function dessinerSyn(recadrer) {
+  if (!cfg) return;
+  const sc = cfg.synoptiques ? cfg.synoptiques[schema] : null;
+  $("synVide").hidden = !!(sc && (sc.objets || []).length);
+  if (!sc) { $("syn").innerHTML = ""; return; }
+  ECH = num(sc.echelle) || 1; pointsAnim = [];
+  const objs = new Map((sc.objets || []).map(o => [o.id, o]));
+  let s = "";
+  if (sc.fond && String(sc.fond).startsWith("data:image/")) s += `<image href="${esc(sc.fond)}" x="0" y="0"/>`;
+  for (const o of sc.objets || []) if (o.type === "conduite") s += `<g class="obj" data-id="${o.id}">${svgConduite(o, objs)}</g>`;
+  const dessin = {reservoir:svgReservoir, secteur:svgSecteur, indicateur:svgIndicateur, calcul:svgCalcul, pompe:svgPompe, texte:svgTexte};
+  for (const o of sc.objets || []) if (dessin[o.type]) {
+    const tr = ECH !== 1 ? ` transform="translate(${o.x} ${o.y}) scale(${ECH}) translate(${-o.x} ${-o.y})"` : "";
+    s += `<g class="obj" data-id="${o.id}"${tr}>${dessin[o.type](o)}</g>`;
+  }
+  const svg = $("syn"); svg.innerHTML = s;
+  pointsAnim.forEach(p => p.el = document.getElementById(p.id));
+  majBadge();
+  if (recadrer || !vb) toutAfficher(); else appliquerVB();
+}
+/* animation de l'écoulement */
+let phase = 0, tPrec = 0;
+function animer(t) {
+  if (tPrec) phase = (phase + (t - tPrec) / 5000) % 1; tPrec = t;
+  if (vueCourante === "syn" && !document.hidden) for (const p of pointsAnim) if (p.el) {
+    const [x, y] = pointA(p.poly, p.cum, ((p.k + p.sens * phase) % 1 + 1) % 1); p.el.setAttribute("cx", f1(x)); p.el.setAttribute("cy", f1(y)); }
+  requestAnimationFrame(animer);
+}
+requestAnimationFrame(animer);
+setInterval(() => { if (cfg && vueCourante === "syn" && !document.hidden) dessinerSyn(false); }, 60000);
+
+/* ---------------- zoom et déplacement ---------------- */
+let vb = null;
+function boiteSchema() {
+  const ob = objetsSchema(); if (!ob.length) return {x:0, y:0, w:400, h:300};
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const o of ob) {
+    const pts = o.type === "conduite" ? (o.pts || []) : [[o.x, o.y]];
+    const [w, h] = o.type === "conduite" ? [0, 0] : dims(o);
+    const hautExtra = o.type === "reservoir" ? 100 * ECH : 40 * ECH;
+    for (const [x, y] of pts) { x0 = Math.min(x0, x - w - 20); x1 = Math.max(x1, x + w + 20); y0 = Math.min(y0, y - h - hautExtra); y1 = Math.max(y1, y + h + 45 * ECH); }
+  }
+  if (!isFinite(x0)) return {x:0, y:0, w:400, h:300};
+  return {x:x0, y:y0, w:x1 - x0, h:y1 - y0};
+}
+function toutAfficher() {
+  const b = boiteSchema(), el = $("v-syn"), W = el.clientWidth || 360, H = el.clientHeight || 600;
+  const k = Math.max(b.w / W, b.h / H);
+  vb = {x: b.x + b.w / 2 - W * k / 2, y: b.y + b.h / 2 - H * k / 2, w: W * k, h: H * k};
+  appliquerVB();
+}
+function ajusterVue() { if (!vb) return toutAfficher(); const el = $("v-syn"), W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
+  const k = vb.w / W, cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2; vb = {x: cx - W * k / 2, y: cy - H * k / 2, w: W * k, h: H * k}; appliquerVB(); }
+function appliquerVB() { if (vb) $("syn").setAttribute("viewBox", `${f1(vb.x)} ${f1(vb.y)} ${f1(vb.w)} ${f1(vb.h)}`); }
+function zoomer(f, sx, sy) {
+  const el = $("v-syn"), r = el.getBoundingClientRect(); if (!vb) return;
+  const px = sx === undefined ? 0.5 : (sx - r.left) / r.width, py = sy === undefined ? 0.5 : (sy - r.top) / r.height;
+  const nw = Math.min(Math.max(vb.w / f, 80), 20000), nh = nw * vb.h / vb.w;
+  vb = {x: vb.x + (vb.w - nw) * px, y: vb.y + (vb.h - nh) * py, w: nw, h: nh}; appliquerVB();
+}
+$("zPlus").onclick = () => zoomer(1.4); $("zMoins").onclick = () => zoomer(1 / 1.4); $("zFit").onclick = toutAfficher;
+window.addEventListener("resize", () => { if (vueCourante === "syn") ajusterVue(); });
+{
+  const zone = $("v-syn"), doigts = new Map(); let depart = null, bouge = false, distPrec = 0;
+  zone.addEventListener("pointerdown", e => { if (e.target.closest(".aideZoom")) return; zone.setPointerCapture(e.pointerId); doigts.set(e.pointerId, [e.clientX, e.clientY]); bouge = false; depart = [e.clientX, e.clientY]; distPrec = 0; });
+  zone.addEventListener("pointermove", e => {
+    if (!doigts.has(e.pointerId) || !vb) return;
+    const prec = doigts.get(e.pointerId); doigts.set(e.pointerId, [e.clientX, e.clientY]);
+    const r = zone.getBoundingClientRect();
+    if (doigts.size === 1) {
+      if (Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 6) bouge = true;
+      vb.x -= (e.clientX - prec[0]) * vb.w / r.width; vb.y -= (e.clientY - prec[1]) * vb.h / r.height; appliquerVB();
+    } else if (doigts.size === 2) {
+      bouge = true; const [a, b] = [...doigts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (distPrec) zoomer(d / distPrec, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); distPrec = d;
+    }
+  });
+  const fin = e => { if (!doigts.has(e.pointerId)) return; doigts.delete(e.pointerId); if (doigts.size < 2) distPrec = 0;
+    if (!bouge && doigts.size === 0 && e.type === "pointerup") { const g = document.elementFromPoint(e.clientX, e.clientY); const obj = g && g.closest ? g.closest(".obj") : null; if (obj) detailObjet(Number(obj.dataset.id)); } };
+  zone.addEventListener("pointerup", fin); zone.addEventListener("pointercancel", fin);
+  zone.addEventListener("wheel", e => { e.preventDefault(); zoomer(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, {passive:false});
+  let dernierTap = 0; zone.addEventListener("pointerup", e => { const t = Date.now(); if (t - dernierTap < 300 && !bouge && !e.target.closest(".obj")) toutAfficher(); dernierTap = t; });
+}
+
+/* ---------------- feuilles (détails, alarmes) ---------------- */
+let feuilleOuverteA = 0;
+function ouvrirFeuille(html) { $("feuilleC").innerHTML = html; $("feuille").hidden = false; $("voile").hidden = false; feuilleOuverteA = Date.now(); }
+function fermerFeuille() { $("feuille").hidden = true; $("voile").hidden = true; }
+$("voile").onclick = () => { if (Date.now() - feuilleOuverteA > 400) fermerFeuille(); };   // ignore le clic qui suit le toucher
+function alerteInfo(txt) { ouvrirFeuille(`<h2>Information</h2><p>${esc(txt)}</p><button class="btn prim" id="fOk">OK</button>`); $("fOk").onclick = fermerFeuille; }
+function libEtat(o) {
+  if (o.type === "pompe") { const st = etatPompe(o); return [{marche:"EN MARCHE", arret:"À L'ARRÊT", vieux:"Donnée ancienne", inconnu:"Pas de donnée"}[st], {marche:"#2e7d32", arret:"#c62828"}[st] || "#777777"]; }
+  const {etat} = valeur(o); return [{ok:"Normal", alarme:"ALARME", vieux:"Donnée ancienne", vide:"Pas de donnée"}[etat], COUL_ETAT[etat]];
+}
+function detailObjet(id) {
+  const o = objetsSchema().find(x => x.id === id); if (!o || !lie(o)) return;
+  const {v} = valeur(o), r = mesure(o), [lib, coul] = libEtat(o);
+  let lignes = "";
+  if (o.type === "calcul") {
+    for (const t of termes(o)) { const m = valeurs.get(`${t.canal}|${t.champ}`);
+      lignes += `<tr><td>${t.signe === "-" ? "−" : "+"} ${esc(nomChamp(t.canal, t.champ))}</td><td class="num">${m ? esc(nombre(o, m[0])) : "?"}</td></tr>`; }
+  } else {
+    lignes += `<tr><td>Canal</td><td>${esc(affId(o.canal))} — ${esc(((cfg.canaux || []).find(c => String(c.id) === String(o.canal)) || {}).nom || "")}</td></tr>`;
+    lignes += `<tr><td>Champ</td><td>${esc(o.champ)} — ${esc(nomChamp(o.canal, o.champ))}</td></tr>`;
+  }
+  if (r) lignes += `<tr><td>Mesure du</td><td>${dateTxt(r[1])} (${ageTxt(r[1])})</td></tr>`;
+  if (num(o.bas) !== null || num(o.haut) !== null) lignes += `<tr><td>Seuils</td><td>${num(o.bas) ?? "—"} / ${num(o.haut) ?? "—"}</td></tr>`;
+  if (o.type === "pompe") lignes += `<tr><td>Seuil de marche</td><td>${num(o.seuil) ?? 0.5}</td></tr>`;
+  if (o.type === "reservoir" && capacite(o)) lignes += `<tr><td>Capacité</td><td>${Math.round(capacite(o))} m³</td></tr>`;
+  const bouton = o.canal ? `<button class="btn prim" id="fCourbe" style="margin-top:14px;width:100%">Voir les courbes de ce canal</button>` : "";
+  ouvrirFeuille(`<p style="margin:0;color:var(--doux);font-size:14px">${esc(TYPES[o.type] || o.type)}</p><h2>${esc(o.nom || "")}</h2>
+    <div class="grosChiffre">${esc(texteValeur(o, v) || "—")}</div><span class="etiq" style="background:${coul}">${esc(lib)}</span>
+    <table class="det">${lignes}</table>${bouton}`);
+  if (o.canal) $("fCourbe").onclick = () => { fermerFeuille(); $("choixCanal").value = String(o.canal); champFocus = o.champ; allerVue("courbes"); };
+}
+function alarmes() {
+  return objetsSchema().filter(o => lie(o) && o.type !== "texte").map(o => ({o, ...valeur(o)})).filter(a => a.etat === "alarme" || a.etat === "vieux");
+}
+function majBadge() { const n = alarmes().length, b = $("badge"); b.textContent = n ? `⚠ ${n}` : "✓"; b.classList.toggle("zero", !n); b.setAttribute("aria-label", n ? `${n} alarme(s)` : "Aucune alarme"); }
+$("badge").onclick = () => {
+  const a = alarmes();
+  if (!a.length) { ouvrirFeuille(`<h2>Aucune alarme</h2><p>Toutes les valeurs du schéma « ${esc(schema)} » sont normales et récentes.</p>`); return; }
+  ouvrirFeuille(`<h2>Alarmes — ${esc(schema)}</h2>` + a.sort((x, y) => (x.etat === "alarme" ? 0 : 1) - (y.etat === "alarme" ? 0 : 1)).map(x =>
+    `<button class="alarmeL" data-id="${x.o.id}"><span><b>${esc(x.o.nom || TYPES[x.o.type])}</b><br><small style="color:${COUL_ETAT[x.etat]}">${x.etat === "alarme" ? "Seuil dépassé" : "Donnée ancienne (" + esc(age(x.o)[0]) + ")"}</small></span><span style="font-family:Consolas,monospace;white-space:nowrap">${esc(texteValeur(x.o, x.v))}</span></button>`).join(""));
+  document.querySelectorAll(".alarmeL").forEach(b => b.onclick = () => detailObjet(Number(b.dataset.id)));
+};
+
+/* ---------------- graphiques ---------------- */
+function pasTemps(span) { const h = 3600e3; for (const p of [h, 3 * h, 6 * h, 12 * h, 24 * h, 48 * h, 7 * 24 * h]) if (span / p <= 6) return p; return 14 * 24 * h; }
+function pasValeur(span) { const brut = span / 4, m = 10 ** Math.floor(Math.log10(brut || 1)); for (const k of [1, 2, 2.5, 5, 10]) if (brut <= k * m) return k * m; return 10 * m; }
+const sondeCouleur = document.createElement("span"); sondeCouleur.hidden = true; document.body.appendChild(sondeCouleur);
+function cssVar(n) { sondeCouleur.style.color = `var(${n})`; return getComputedStyle(sondeCouleur).color || "#888"; }   // résout light-dark()
+function indexProche(xs, t) { let lo = 0, hi = xs.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (xs[m] < t) lo = m + 1; else hi = m; } if (lo > 0 && Math.abs(xs[lo - 1] - t) < Math.abs(xs[lo] - t)) lo--; return lo; }
+function dessinerGraph(cv, series, curseur, opt = {}) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const ink = cssVar("--ink"), doux = cssVar("--doux"), trait = cssVar("--trait");
+  const ss = series.filter(s => s.xs.length);
+  if (!ss.length) { c.fillStyle = doux; c.font = "14px system-ui"; c.textAlign = "center"; c.fillText(opt.vide || "Pas de données", W / 2, H / 2); cv._g = null; return; }
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const s of ss) { x0 = Math.min(x0, s.xs[0]); x1 = Math.max(x1, s.xs[s.xs.length - 1]); for (const y of s.ys) { if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  if (y1 === y0) { y0 -= 1; y1 += 1; } const py = (y1 - y0) * 0.06; y0 -= py; y1 += py; if (x1 === x0) x1 = x0 + 3600e3;
+  const pv = pasValeur(y1 - y0), lab = v => Math.abs(pv) < 1 ? v.toFixed(pv < 0.1 ? 2 : 1) : String(Math.round(v));
+  c.font = "11px system-ui"; let L = 8; for (let v = Math.ceil(y0 / pv) * pv; v <= y1; v += pv) L = Math.max(L, c.measureText(lab(v)).width + 10);
+  const R = 8, Tm = 8, B = 20, X = t => L + (t - x0) / (x1 - x0) * (W - L - R), Y = v => Tm + (y1 - v) / (y1 - y0) * (H - Tm - B);
+  c.strokeStyle = trait; c.lineWidth = 1; c.fillStyle = doux; c.textAlign = "right"; c.textBaseline = "middle";
+  for (let v = Math.ceil(y0 / pv) * pv; v <= y1; v += pv) { const y = Math.round(Y(v)) + 0.5; c.beginPath(); c.moveTo(L, y); c.lineTo(W - R, y); c.stroke(); c.fillText(lab(v), L - 5, y); }
+  const pt = pasTemps(x1 - x0), dz = new Date(x0); dz.setMinutes(0, 0, 0); if (pt >= 24 * 3600e3) dz.setHours(0);
+  c.textAlign = "center"; c.textBaseline = "top";
+  for (let t = dz.getTime(); t <= x1; t += pt) { if (t < x0) continue; const x = Math.round(X(t)) + 0.5, d = new Date(t);
+    c.beginPath(); c.moveTo(x, Tm); c.lineTo(x, H - B); c.stroke();
+    c.fillText(pt >= 24 * 3600e3 || (d.getHours() === 0 && d.getMinutes() === 0) ? `${p2(d.getDate())}/${p2(d.getMonth() + 1)}` : `${p2(d.getHours())}h`, x, H - B + 4); }
+  for (const s of ss) {
+    c.strokeStyle = s.coul; c.lineWidth = s.calc ? 2.4 : 1.6; c.setLineDash(s.calc ? [7, 4] : []); c.beginPath();
+    s.xs.forEach((t, i) => { const x = X(t), y = Y(s.ys[i]); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
+  }
+  c.setLineDash([]);
+  cv._g = {x0, x1, L, R, W};
+  if (curseur !== null && curseur !== undefined && curseur >= x0 && curseur <= x1) {
+    const xc = Math.round(X(curseur)) + 0.5; c.strokeStyle = doux; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(xc, Tm); c.lineTo(xc, H - B); c.stroke(); c.setLineDash([]);
+    const lignes = []; let tRef = null;
+    for (const s of ss) { const i = indexProche(s.xs, curseur); if (Math.abs(s.xs[i] - curseur) > (x1 - x0) * 0.05) continue;
+      const x = X(s.xs[i]), y = Y(s.ys[i]); c.fillStyle = s.coul; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill();
+      lignes.push([s.coul, `${s.nom} : ${(+s.ys[i].toPrecision(5))}`]); if (tRef === null) tRef = s.xs[i]; }
+    if (lignes.length) {
+      c.font = "bold 12px system-ui"; const titre = dateTxt(tRef ?? curseur);
+      let lw = c.measureText(titre).width; c.font = "12px system-ui"; for (const l of lignes) lw = Math.max(lw, c.measureText(l[1]).width + 14);
+      const bw = lw + 14, bh = 20 + lignes.length * 17, bx = xc + 10 + bw > W - R ? xc - 10 - bw : xc + 10, by = Tm + 4;
+      c.fillStyle = cssVar("--carte"); c.strokeStyle = trait; c.globalAlpha = 0.95; c.fillRect(bx, by, bw, bh); c.globalAlpha = 1; c.strokeRect(bx + 0.5, by + 0.5, bw, bh);
+      c.fillStyle = ink; c.textAlign = "left"; c.textBaseline = "top"; c.font = "bold 12px system-ui"; c.fillText(titre, bx + 7, by + 5);
+      c.font = "12px system-ui"; lignes.forEach((l, i) => { c.fillStyle = l[0]; c.fillRect(bx + 7, by + 26 + i * 17, 8, 3); c.fillStyle = ink; c.fillText(l[1], bx + 21, by + 20 + i * 17); });
+    }
+  }
+}
+function brancherCurseur(cv, rappel) {
+  const mv = e => { const g = cv._g; if (!g) return; const r = cv.getBoundingClientRect(); const x = e.clientX - r.left;
+    rappel(g.x0 + Math.min(1, Math.max(0, (x - g.L) / (g.W - g.L - g.R))) * (g.x1 - g.x0)); };
+  cv.addEventListener("pointerdown", mv); cv.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "mouse") mv(e); });
+}
+
+/* ---------------- onglet Courbes ---------------- */
+const PERIODES = [["24 h", 1], ["2 j", 2], ["7 j", 7], ["30 j", 30]];
+let joursC = 2, joursS = 2, champFocus = null, curseurC = null, donneesC = null;
+function construireSeg() {
+  for (const [id, quoi] of [["segC", "C"], ["segS", "S"]]) {
+    const seg = $(id); seg.innerHTML = "";
+    for (const [lib, j] of PERIODES) { const b = document.createElement("button"); b.textContent = lib; b.dataset.j = j;
+      b.setAttribute("aria-pressed", String(j === (quoi === "C" ? joursC : joursS)));
+      b.onclick = () => { if (quoi === "C") { joursC = j; chargerCourbes(); } else { joursS = j; chargerSuperpo(); }
+        seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); };
+      seg.appendChild(b); }
+  }
+}
+function remplirCanaux() {
+  const s = $("choixCanal"); s.innerHTML = "";
+  for (const c of cfg.canaux || []) { const o = document.createElement("option"); o.value = String(c.id); o.textContent = `${c.nom || "Canal"} (${affId(c.id)})`; s.appendChild(o); }
+}
+$("choixCanal").onchange = () => { champFocus = null; chargerCourbes(); };
+async function historique(cid, jours) {
+  const k = `${cid}|${jours}`, h = cacheHisto.get(k);
+  if (h && Date.now() - h.t < 60e3) return h.d;
+  const d = await lireCanal(cid, jours >= 1 ? {days: jours, results: 8000} : {results: 8000});
+  cacheHisto.set(k, {t: Date.now(), d}); return d;
+}
+function seriesCanal(d) {
+  const ch = d.channel || {}, out = {};
+  for (let i = 1; i <= 8; i++) { const f = "field" + i; if (!ch[f]) continue; const xs = [], ys = [];
+    for (const r of d.feeds || []) { const v = num(r[f]); if (v === null) continue; xs.push(Date.parse(r.created_at)); ys.push(v); }
+    out[f] = {nom: ch[f], xs, ys}; }
+  return out;
+}
+async function chargerCourbes() {
+  const cid = $("choixCanal").value, zone = $("courbesZone");
+  if (!cid) { zone.innerHTML = `<p class="info">Aucun canal dans la configuration.</p>`; return; }
+  zone.innerHTML = `<p class="info">Chargement…</p>`;
+  try { donneesC = seriesCanal(await historique(cid, joursC)); } catch (e) { zone.innerHTML = `<p class="info">${esc(e.message)}</p>`; return; }
+  const champs = Object.keys(donneesC);
+  if (champFocus && champs.includes(champFocus)) champs.sort((a, b) => (a === champFocus ? -1 : b === champFocus ? 1 : 0));
+  zone.innerHTML = champs.map((f, i) => { const s = donneesC[f], n = s.ys.length;
+    const dern = n ? `${(+s.ys[n - 1].toPrecision(5))} · ${ageTxt(s.xs[n - 1])}` : "pas de donnée";
+    return `<div class="carte"><h3>${esc(s.nom)}<span>${esc(dern)}</span></h3><canvas class="graph" data-f="${f}"></canvas></div>`; }).join("")
+    || `<p class="info">Aucun champ dans ce canal.</p>`;
+  curseurC = null;
+  zone.querySelectorAll("canvas").forEach((cv, i) => brancherCurseur(cv, t => { curseurC = t; redessinerCourbes(); }));
+  redessinerCourbes();
+}
+function redessinerCourbes() {
+  $("courbesZone").querySelectorAll("canvas").forEach((cv, i) => { const s = donneesC[cv.dataset.f];
+    dessinerGraph(cv, [{nom: s.nom, xs: s.xs, ys: s.ys, coul: COULEURS[(Number(cv.dataset.f.slice(5)) - 1) % 8]}], curseurC); });
+}
+
+/* ---------------- onglet Superposition ---------------- */
+let seriesS = [], curseurS = null, cachees = new Set();
+function combiner(ts) {
+  if (!ts.length || ts.some(t => !t.xs.length)) return {xs: [], ys: []};
+  const debut = Math.max(...ts.map(t => t.xs[0])), fin = Math.min(...ts.map(t => t.xs[t.xs.length - 1]));
+  if (debut > fin) return {xs: [], ys: []};
+  const base = [...new Set(ts.flatMap(t => t.xs.filter(x => x >= debut && x <= fin)))].sort((a, b) => a - b);
+  const tot = new Array(base.length).fill(0);
+  for (const t of ts) { let j = 0;
+    base.forEach((x, i) => { while (j < t.xs.length - 2 && t.xs[j + 1] < x) j++;
+      const xa = t.xs[j], xb = t.xs[Math.min(j + 1, t.xs.length - 1)], ya = t.ys[j], yb = t.ys[Math.min(j + 1, t.ys.length - 1)];
+      const v = xb === xa ? ya : ya + (yb - ya) * Math.min(1, Math.max(0, (x - xa) / (xb - xa)));
+      tot[i] += t.signe * v; }); }
+  return {xs: base, ys: tot};
+}
+async function chargerSuperpo() {
+  const cs = cfg.superposition || [], info = $("infoSup");
+  if (!cs.length) { $("puces").innerHTML = ""; info.textContent = "Aucune courbe de superposition dans la configuration (onglet Superposition du PC)."; dessinerGraph($("gSup"), [], null, {vide: "Aucune courbe"}); return; }
+  info.textContent = "Chargement…";
+  const ids = new Set(); for (const it of cs) { if (it.type === "mesure" && it.canal) ids.add(String(it.canal)); for (const t of it.termes || []) if (t.canal) ids.add(String(t.canal)); }
+  const donnees = {}, err = [];
+  await Promise.all([...ids].map(async cid => { try { donnees[cid] = seriesCanal(await historique(cid, joursS)); } catch (e) { err.push(e.message); } }));
+  const serie = (cid, f) => (donnees[String(cid)] || {})[f];
+  seriesS = cs.map((it, k) => {
+    const coul = couleurValide(it.couleur) || COULEURS[k % 8];
+    if (it.type === "mesure") { const s = serie(it.canal, it.champ); return {nom: it.nom || (s ? `${s.nom} (${affId(it.canal)})` : "Mesure"), xs: s ? s.xs : [], ys: s ? s.ys : [], coul, calc: false}; }
+    const r = combiner((it.termes || []).map(t => { const s = serie(t.canal, t.champ); return {signe: t.signe === "-" ? -1 : 1, xs: s ? s.xs : [], ys: s ? s.ys : []}; }));
+    return {nom: it.nom || "Calcul", xs: r.xs, ys: r.ys, coul, calc: true};
+  });
+  $("puces").innerHTML = seriesS.map((s, i) => `<button class="puce" data-i="${i}" aria-pressed="${!cachees.has(i)}"><i style="background:${s.coul}${s.calc ? ";background:repeating-linear-gradient(90deg," + s.coul + " 0 5px,transparent 5px 8px)" : ""}"></i>${esc(s.nom)}</button>`).join("");
+  $("puces").querySelectorAll(".puce").forEach(b => b.onclick = () => { const i = Number(b.dataset.i); cachees.has(i) ? cachees.delete(i) : cachees.add(i); b.setAttribute("aria-pressed", String(!cachees.has(i))); redessinerSuperpo(); });
+  const vides = seriesS.filter(s => !s.xs.length).map(s => s.nom);
+  info.textContent = (vides.length ? "Sans données : " + vides.join(", ") + ". " : "") + (err.length ? "Erreur : " + err.join(" ; ") : "Touchez le graphique pour lire les valeurs.");
+  redessinerSuperpo();
+}
+function redessinerSuperpo() { dessinerGraph($("gSup"), seriesS.filter((s, i) => !cachees.has(i)), curseurS); }
+brancherCurseur($("gSup"), t => { curseurS = t; redessinerSuperpo(); });
+window.addEventListener("resize", () => { if (vueCourante === "courbes" && donneesC) redessinerCourbes(); if (vueCourante === "superpo") redessinerSuperpo(); });
+
+/* ---------------- Réglages ---------------- */
+function remplirReglages() {
+  $("rDate").textContent = cfg.date ? "Créé sur le PC le " + dateTxt(Date.parse(cfg.date)) : "";
+  $("rCanaux").textContent = `${(cfg.canaux || []).length} canal(aux), ${Object.keys(cfg.synoptiques || {}).length} synoptique(s), ${(cfg.superposition || []).length} courbe(s) superposées`;
+  $("rPeriode").value = String((cfg.prefs && cfg.prefs.periode) || 30);
+  $("rVersion").textContent = VERSION;
+}
+$("rPeriode").onchange = async e => { cfg.prefs = cfg.prefs || {}; cfg.prefs.periode = Number(e.target.value); await sauverCoffre(); planifier(); };
+$("rVerrou").onclick = verrouiller;
+$("rEffacer").onclick = effacerTout;
+$("rImport").onclick = () => {
+  ouvrirFeuille(`<h2>Importer une nouvelle configuration</h2><p class="info">Le fichier remplace la configuration actuelle. Votre code PIN est conservé.</p>
+    <label class="info" for="fic2">Fichier</label><input id="fic2" type="file" accept=".json,application/json" style="width:100%;margin:4px 0 10px">
+    <label class="info" for="mdp2">Mot de passe du fichier</label><input id="mdp2" type="password" autocomplete="off" style="width:100%;height:46px;border-radius:10px;border:1px solid var(--trait);padding:0 12px;background:var(--carte)">
+    <button class="btn prim" id="bImp2" style="width:100%;margin-top:12px">Importer</button><p class="info" id="mImp2" role="alert"></p>`);
+  $("bImp2").onclick = async () => {
+    const f = $("fic2").files[0], m = $("mImp2"); if (!f) { m.textContent = "Choisissez le fichier."; return; }
+    m.textContent = "Déchiffrement…";
+    try { const c = await dechiffrerExport(JSON.parse(await f.text()), $("mdp2").value); appliquerImport(c); await sauverCoffre(); fermerFeuille(); demarrer(); }
+    catch (e) { m.textContent = e.message || "Fichier illisible."; }
+  };
+};
+$("rPin").onclick = () => {
+  ouvrirFeuille(`<h2>Changer le code PIN</h2>
+    <label class="info" for="pa">Code actuel</label><input id="pa" type="password" inputmode="numeric" maxlength="8" style="width:100%;height:46px;border-radius:10px;border:1px solid var(--trait);padding:0 12px;background:var(--carte);font-size:20px">
+    <label class="info" for="pb">Nouveau code (4 à 8 chiffres)</label><input id="pb" type="password" inputmode="numeric" maxlength="8" style="width:100%;height:46px;border-radius:10px;border:1px solid var(--trait);padding:0 12px;background:var(--carte);font-size:20px">
+    <button class="btn prim" id="bPin2" style="width:100%;margin-top:12px">Enregistrer</button><p class="info" id="mPin2" role="alert"></p>`);
+  $("bPin2").onclick = async () => {
+    const a = $("pa").value.trim(), b = $("pb").value.trim(), m = $("mPin2");
+    if (a !== pinSession) { m.textContent = "Code actuel incorrect."; return; }
+    if (!/^\d{4,8}$/.test(b)) { m.textContent = "4 à 8 chiffres."; return; }
+    pinSession = b; await sauverCoffre(); m.textContent = "Code PIN changé."; setTimeout(fermerFeuille, 900);
+  };
+};
+
+/* ---------------- lancement ---------------- */
+if (!window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") {
+  $("vSous").textContent = "Ce navigateur est trop ancien ou la page n'est pas ouverte en HTTPS : utilisez Chrome à jour.";
+} else verrouiller();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+if (location.hostname === "localhost") window.__srs = {dechiffrerExport, combiner, demarrer: c => { cfg = c; cfg.prefs = cfg.prefs || {periode: 30}; pinSession = "0000"; demarrer(); }};   // tests locaux uniquement
+}
+</script>
+</body>
+</html>
