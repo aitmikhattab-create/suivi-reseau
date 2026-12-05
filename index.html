@@ -234,7 +234,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.5 (décembre 2026)";
+const VERSION = "1.0.6 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -520,10 +520,9 @@ function dims0(o) {
     let w = 60, h = 45; if (cap && cmax) { const k = Math.sqrt(cap / cmax); w = 18 + 52 * k; h = 15 + 40 * k; }
     const f = forme(o); if (f === "rect") return [w * 1.25 * 0.75, h * 0.7]; if (f === "sur") return [w * 0.8, h * 1.4]; return [w * 0.85, h];
   }
-  if (o.type === "secteur") { const val = texteValeur(o, valeur(o).v);   // cadre élargi pour les noms longs
-    return [Math.max(75, String(o.nom || "").length * 12 * TXT * 0.31 + 12, val.length * 14 * TXT * 0.31 + 12), 32 * Math.max(1, 0.85 * TXT)]; }
-  if (o.type === "texte") { const t = num(o.taille) || 14;          // largeur réelle du titre
-    return [Math.max(40, largeur(String(o.nom || ""), t * TXT, true) / 2 + 6), t * TXT * 0.8]; }
+  if (o.type === "secteur") { const p = pageSecteur(o); return [p.w, p.h]; }
+  if (o.type === "texte") { const t = (num(o.taille) || 14) * TXT, l = couper(o.nom, 360, t);   // titre coupé en lignes
+    return [Math.max(40, Math.max(...l.map(x => x.length)) * t * 0.29 + 6), l.length * t * 0.62 + 4]; }
   return DEMI[o.type] || [20, 20];
 }
 function dims(o) { const [w, h] = dims0(o); return [w * ECH, h * ECH]; }
@@ -560,9 +559,20 @@ function pointA(poly, cum, t) {
 
 /* ---------------- dessin SVG du synoptique ---------------- */
 const f1 = n => Math.round(n * 10) / 10;
+/* retour à la ligne automatique : même règle que le programme PC */
+function couper(texte, maxPx, taille) {
+  const lim = Math.max(1, Math.floor(maxPx / (taille * 0.58))), lignes = []; let cur = "";
+  for (const mot of String(texte || "").split(/\s+/).filter(Boolean)) {
+    if (!cur) cur = mot; else if (cur.length + 1 + mot.length <= lim) cur += " " + mot; else { lignes.push(cur); cur = mot; }
+  }
+  if (cur) lignes.push(cur); return lignes.length ? lignes : [""];
+}
 function T(x, y, txt, o = {}) {
   const base = {s:"auto", n:"hanging", c:"central"}[o.b || "c"];
-  return `<text x="${f1(x)}" y="${f1(y)}" font-size="${f1((o.t || 10) * (o.cap ? Math.min(TXT, o.cap) : TXT))}" ${o.g ? 'font-weight="bold"' : ""} fill="${o.f || "#1f2d3d"}" text-anchor="${o.a || "middle"}" dominant-baseline="${base}"${o.m ? ' class="mono"' : ""}>${esc(txt)}</text>`;
+  const fs = (o.t || 10) * (o.cap ? Math.min(TXT, o.cap) : TXT), lignes = String(txt ?? "").split("\n"), lh = fs * 1.25;
+  const y0 = (o.b || "c") === "s" ? y - (lignes.length - 1) * lh : (o.b || "c") === "c" ? y - (lignes.length - 1) * lh / 2 : y;
+  const corps = lignes.length === 1 ? esc(txt) : lignes.map((l, i) => `<tspan x="${f1(x)}" y="${f1(y0 + i * lh)}">${esc(l)}</tspan>`).join("");
+  return `<text x="${f1(x)}" y="${f1(y0)}" font-size="${f1(fs)}" ${o.g ? 'font-weight="bold"' : ""} fill="${o.f || "#1f2d3d"}" text-anchor="${o.a || "middle"}" dominant-baseline="${base}"${o.m ? ' class="mono"' : ""}>${corps}</text>`;
 }
 function arcPath(cx, cy, r, a0, a1) { // degrés, sens horaire à l'écran
   const p = a => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
@@ -623,29 +633,38 @@ function svgReservoir(o) {
     else s += T(x, cy, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT});
   }
   if (cap) s += T(x, y + h + 4, `${Math.round(cap)} m³`, {t:9, f:"#666666", b:"n"});
-  s += T(x, haut - 4, o.nom, {t:12, g:1, b:"s"});
-  if (lie(o)) s += cercle(o, x, haut - 56 - 14 * TXT, 26, v, etat, p);
+  const lignesN = couper(o.nom, Math.max(2 * w + 30, 110), 12 * TXT);
+  s += T(x, haut - 4, lignesN.join("\n"), {t:12, g:1, b:"s"});
+  if (lie(o)) s += cercle(o, x, haut - 56 - 14 * TXT - (lignesN.length - 1) * 12 * TXT * 1.25, 26, v, etat, p);
   return s;
 }
+function pageSecteur(o) {   // le nom passe à la ligne ; le cadre grandit en hauteur
+  const t = TXT, val = texteValeur(o, valeur(o).v);
+  let w = Math.max(75, val.length * 14 * t * 0.29 + 12);
+  const lignes = couper(o.nom, 2 * w - 16, 12 * t);
+  w = Math.max(w, Math.max(...lignes.map(x => x.length)) * 12 * t * 0.29 + 10);
+  const lh = 12 * t * 1.25, vh = val ? 14 * t * 1.25 : 0;
+  return {w, h: Math.max(32 * Math.max(1, 0.85 * t), (lignes.length * lh + vh) / 2 + 8), lignes, val, lh, vh};
+}
 function svgSecteur(o) {
-  const x = o.x, y = o.y, [w, h] = dims0(o), {v, etat} = valeur(o), al = etat === "alarme";
-  let s = `<rect x="${x - w}" y="${y - h}" width="${2 * w}" height="${2 * h}" fill="${al ? "#fdecea" : "#e8f5e9"}" stroke="${al ? "#d62728" : "#2e7d32"}" stroke-width="${al ? 3 : 2}"/>`;
-  const val = texteValeur(o, v);
-  s += T(x, y - (val ? 11 * TXT : 0), o.nom, {t:12, g:1});
-  if (val) s += T(x, y + 12 * TXT, val, {t:14, g:1, f:COUL_ETAT[etat]});
+  const x = o.x, y = o.y, {w, h, lignes, val, lh, vh} = pageSecteur(o), {etat} = valeur(o), al = etat === "alarme";
+  let s = `<rect x="${f1(x - w)}" y="${f1(y - h)}" width="${f1(2 * w)}" height="${f1(2 * h)}" fill="${al ? "#fdecea" : "#e8f5e9"}" stroke="${al ? "#d62728" : "#2e7d32"}" stroke-width="${al ? 3 : 2}"/>`;
+  const hc = lignes.length * lh + vh;
+  s += T(x, y - hc / 2 + lignes.length * lh / 2, lignes.join("\n"), {t:12, g:1});
+  if (val) s += T(x, y + hc / 2 - vh / 2, val, {t:14, g:1, f:COUL_ETAT[etat]});
   const [ag, coul] = age(o); if (ag) s += T(x, y + h + 3, ag, {t:8, f:coul, b:"n"});
   return s;
 }
-function svgIndicateur(o) { const r = DEMI.indicateur[0], {v, etat} = valeur(o); return T(o.x, o.y - r - 5, o.nom, {t:9, g:1, b:"s"}) + cercle(o, o.x, o.y, r, v, etat); }
+function svgIndicateur(o) { const r = DEMI.indicateur[0], {v, etat} = valeur(o); return T(o.x, o.y - r - 5, couper(o.nom, 120, 9 * TXT).join("\n"), {t:9, g:1, b:"s"}) + cercle(o, o.x, o.y, r, v, etat); }
 function svgCalcul(o) {
   const x = o.x, y = o.y, r = DEMI.calcul[0], {v, etat} = valeur(o), bx = x + r * 0.78, by = y - r * 0.78;
-  return T(x, y - r - 5, o.nom, {t:9, g:1, b:"s"}) + `<circle cx="${x}" cy="${y}" r="${r + 5}" fill="none" stroke="#ff9800" stroke-width="1.5" stroke-dasharray="4 3"/>`
+  return T(x, y - r - 5, couper(o.nom, 120, 9 * TXT).join("\n"), {t:9, g:1, b:"s"}) + `<circle cx="${x}" cy="${y}" r="${r + 5}" fill="none" stroke="#ff9800" stroke-width="1.5" stroke-dasharray="4 3"/>`
     + cercle(o, x, y, r, v, etat) + `<circle cx="${f1(bx)}" cy="${f1(by)}" r="10" fill="#ff9800" stroke="#fff" stroke-width="2"/>` + T(bx, by, "Σ", {t:10, g:1, f:"#fff"});
 }
 function svgPompe(o) {
   const x = o.x, y = o.y, r = DEMI.pompe[0], {v} = valeur(o), st = etatPompe(o);
   const fond = {marche:"#2e7d32", arret:"#c62828"}[st] || "#9e9e9e";
-  let s = T(x, y - r - 10, o.nom, {t:9, g:1, b:"s"});
+  let s = T(x, y - r - 10, couper(o.nom, 110, 9 * TXT).join("\n"), {t:9, g:1, b:"s"});
   if (st === "marche") s += `<g class="spin" style="transform-origin:${x}px ${y}px"><path d="${arcPath(x, y, r + 6, -90, 0)}" fill="none" stroke="#43a047" stroke-width="3"/></g>`;
   s += `<circle cx="${x}" cy="${y}" r="${r}" fill="${fond}" stroke="#1f2d3d" stroke-width="2"/>`;
   const a = (num(o.orient) || 0) * Math.PI / 180;
@@ -655,7 +674,7 @@ function svgPompe(o) {
   if (v !== null) { s += T(x, y + r + 9 + 15 * TXT, texteValeur(o, v), {t:8, f:"#555555", b:"n"}); const [ag, coul] = age(o); s += T(x, y + r + 9 + 28 * TXT, ag, {t:7, f:coul, b:"n"}); }
   return s;
 }
-function svgTexte(o) { const t = num(o.taille); return T(o.x, o.y, o.nom, {t: t ? Math.trunc(t) : 14, g:1}); }
+function svgTexte(o) { const t = num(o.taille) ? Math.trunc(num(o.taille)) : 14; return T(o.x, o.y, couper(o.nom, 360, t * TXT).join("\n"), {t, g:1}); }
 let pointsAnim = [];
 function svgConduite(o, objs) {
   const poly = chemin(o, objs); if (!poly) return "";
@@ -671,8 +690,9 @@ function svgConduite(o, objs) {
   }
   let txt = texteValeur(o, v); if (v !== null) txt += `  (${age(o, true)[0]})`;
   if (o.nom) txt = txt ? `${o.nom} : ${txt}` : o.nom;
-  if (txt) { const [mx, my] = pointA(poly, cum, 0.5), lw = largeur(txt, 9 * TXT, true), hh = 16 * TXT;
-    s += `<rect x="${f1(mx - lw / 2 - 4)}" y="${f1(my - 16 - hh / 2)}" width="${f1(lw + 8)}" height="${f1(hh)}" fill="#fff" stroke="${coul}"/>` + T(mx, my - 16, txt, {t:9, g:1, f:COUL_ETAT[etat]}); }
+  if (txt) { const [mx, my] = pointA(poly, cum, 0.5), lignes = couper(txt, 220, 9 * TXT);
+    const lw = Math.max(...lignes.map(l => largeur(l, 9 * TXT, true))), hh = lignes.length * 9 * TXT * 1.25 + 5 * TXT;
+    s += `<rect x="${f1(mx - lw / 2 - 4)}" y="${f1(my - 16 - hh / 2)}" width="${f1(lw + 8)}" height="${f1(hh)}" fill="#fff" stroke="${coul}"/>` + T(mx, my - 16, lignes.join("\n"), {t:9, g:1, f:COUL_ETAT[etat]}); }
   return s;
 }
 let fondImg = null;
