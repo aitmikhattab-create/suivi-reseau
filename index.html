@@ -44,6 +44,8 @@ background:linear-gradient(170deg,#0b3d5c 0%,#145a85 60%,#1d74a8 100%);color:#ff
 .gros{display:block;width:100%;height:50px;margin-top:14px;border:0;border-radius:12px;background:#fff;color:#0b3d5c;font-weight:700}
 .lien{background:none;border:0;color:#cfe4f3;text-decoration:underline;margin-top:14px;min-height:44px}
 .msg{min-height:1.4em;margin-top:10px;color:#ffd7a8;font-size:14px}
+.oeilZ{position:relative}.oeilZ input{padding-right:54px}
+.oeil{position:absolute;right:2px;top:2px;width:48px;height:44px;border:0;background:none;font-size:20px;color:inherit}
 </style>
 <div id="verrou">
   <svg class="goutte" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4C22 18 12 29 12 40a20 20 0 0 0 40 0C52 29 42 18 32 4z" fill="#fff" opacity=".95"/><path d="M20 42l7-7 6 5 11-12" fill="none" stroke="#0b3d5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -55,7 +57,7 @@ background:linear-gradient(170deg,#0b3d5c 0%,#145a85 60%,#1d74a8 100%);color:#ff
     <label for="fic">Fichier de configuration</label>
     <input id="fic" type="file" accept=".json,application/json" style="font-size:15px;padding:10px">
     <label for="mdpFic">Mot de passe du fichier</label>
-    <input id="mdpFic" type="password" autocomplete="off">
+    <div class="oeilZ"><input id="mdpFic" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" class="oeil" data-cible="mdpFic" aria-label="Afficher le mot de passe">👁</button></div>
     <button class="gros" id="bImport">Importer</button>
     <div class="msg" id="mImport" role="alert"></div>
   </div>
@@ -226,7 +228,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.0.0 (décembre 2026)";
+const VERSION = "1.0.1 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -281,13 +283,19 @@ async function pbkdf2(mdp, sel, iter, bits) {
 async function dechiffrerExport(obj, mdp) {
   if (!obj || obj.format !== "thingspeak-mobile-1") throw new Error("Ce fichier n'est pas une configuration mobile.");
   const sel = b64(obj.sel), nonce = b64(obj.nonce), ct = b64(obj.donnees), tag = b64(obj.tag);
-  const cle = await pbkdf2(mdp, sel, obj.iter, 512);
   const hm = {name:"HMAC", hash:"SHA-256"};
-  const ke = await crypto.subtle.importKey("raw", cle.slice(0,32), hm, false, ["sign"]);
-  const km = await crypto.subtle.importKey("raw", cle.slice(32), hm, false, ["verify"]);
   const tout = new Uint8Array(sel.length + nonce.length + ct.length);
   tout.set(sel); tout.set(nonce, sel.length); tout.set(ct, sel.length + nonce.length);
-  if (!await crypto.subtle.verify("HMAC", km, tag, tout)) throw new Error("Mot de passe incorrect (ou fichier modifié).");
+  // variantes tolérées : espace ajouté par le clavier, majuscule automatique sur la 1re lettre
+  const t = mdp.trim(), variantes = [...new Set([mdp, t, t.normalize("NFC"),
+    t.charAt(0).toLowerCase() + t.slice(1), t.charAt(0).toUpperCase() + t.slice(1)])].filter(Boolean);
+  let ke = null;
+  for (const v of variantes) {
+    const cle = await pbkdf2(v, sel, obj.iter, 512);
+    const km = await crypto.subtle.importKey("raw", cle.slice(32), hm, false, ["verify"]);
+    if (await crypto.subtle.verify("HMAC", km, tag, tout)) { ke = await crypto.subtle.importKey("raw", cle.slice(0,32), hm, false, ["sign"]); break; }
+  }
+  if (!ke) throw new Error("Mot de passe incorrect. Touchez 👁 pour voir ce que vous tapez (majuscules, chiffres). S'il est juste, refaites l'export sur le PC en cochant « Afficher le mot de passe ».");
   const n = Math.ceil(ct.length / 32), clair = new Uint8Array(ct.length);
   for (let d = 0; d < n; d += 2048) {
     const lot = [];
@@ -939,7 +947,7 @@ $("rEffacer").onclick = effacerTout;
 $("rImport").onclick = () => {
   ouvrirFeuille(`<h2>Importer une nouvelle configuration</h2><p class="info">Le fichier remplace la configuration actuelle. Votre code PIN est conservé.</p>
     <label class="info" for="fic2">Fichier</label><input id="fic2" type="file" accept=".json,application/json" style="width:100%;margin:4px 0 10px">
-    <label class="info" for="mdp2">Mot de passe du fichier</label><input id="mdp2" type="password" autocomplete="off" style="width:100%;height:46px;border-radius:10px;border:1px solid var(--trait);padding:0 12px;background:var(--carte)">
+    <label class="info" for="mdp2">Mot de passe du fichier</label><div class="oeilZ"><input id="mdp2" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:100%;height:46px;border-radius:10px;border:1px solid var(--trait);padding:0 54px 0 12px;background:var(--carte)"><button type="button" class="oeil" data-cible="mdp2" aria-label="Afficher le mot de passe">👁</button></div>
     <button class="btn prim" id="bImp2" style="width:100%;margin-top:12px">Importer</button><p class="info" id="mImp2" role="alert"></p>`);
   $("bImp2").onclick = async () => {
     const f = $("fic2").files[0], m = $("mImp2"); if (!f) { m.textContent = "Choisissez le fichier."; return; }
@@ -960,6 +968,9 @@ $("rPin").onclick = () => {
     pinSession = b; await sauverCoffre(); m.textContent = "Code PIN changé."; setTimeout(fermerFeuille, 900);
   };
 };
+
+document.addEventListener("click", e => { const b = e.target.closest(".oeil"); if (!b) return;
+  const i = $(b.dataset.cible); i.type = i.type === "password" ? "text" : "password"; b.textContent = i.type === "password" ? "👁" : "🙈"; });
 
 /* ---------------- lancement ---------------- */
 if (!window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") {
