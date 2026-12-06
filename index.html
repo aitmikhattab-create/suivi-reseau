@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.thingspeak.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.thingspeak.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#0b3d5c">
 <meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
@@ -205,7 +205,7 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
         </div>
         <h2>À propos</h2>
         <div class="carte">
-          <div class="ligne"><div>Version de l'application<small id="rVersion"></small></div></div>
+          <div class="ligne"><div>Version de l'application<small id="rVersion"></small></div><button class="btn" id="bMaj" type="button">Mettre à jour</button></div>
           <div class="ligne"><div><small>Les données vont directement du téléphone à ThingSpeak (connexion chiffrée). Aucune clé n'est stockée sur le site. Utilisez uniquement des clés de lecture.</small></div></div>
         </div>
       </div>
@@ -239,7 +239,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.1.7 (décembre 2026)";
+const VERSION = "1.1.9 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -988,7 +988,7 @@ function brancherCurseur(cv, rappel) {
 
 /* ---------------- onglet Courbes ---------------- */
 const PERIODES = [["24 h", 1], ["2 j", 2], ["7 j", 7], ["30 j", 30]];
-let joursC = 2, joursS = 2, champFocus = null, curseurC = null, donneesC = null;
+let joursC = 1, joursS = 1, champFocus = null, curseurC = null, donneesC = null;
 function construireSeg() {
   for (const [id, quoi] of [["segC", "C"], ["segS", "S"]]) {
     const seg = $(id); seg.innerHTML = "";
@@ -1083,6 +1083,20 @@ function remplirReglages() {
   $("rPeriode").value = String((cfg.prefs && cfg.prefs.periode) || 30);
   $("rVersion").textContent = VERSION;
 }
+/* mise à jour forcée : lit la version publiée sur le site (sans aucun cache), vide les copies locales et recharge */
+$("bMaj").onclick = async () => {
+  const b = $("bMaj"); b.disabled = true; b.textContent = "Recherche…";
+  try {
+    const r = await fetch("index.html?v=" + Date.now(), {cache: "no-store"});
+    const m = (await r.text()).match(/const VERSION = "([^"]+)"/), pub = m ? m[1] : "?";
+    if (pub === VERSION) { b.textContent = "À jour ✓"; $("rVersion").textContent = VERSION + " — c'est la version publiée"; return; }
+    $("rVersion").textContent = "Version publiée : " + pub + " — installation…";
+    if (navigator.serviceWorker) for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister();
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    location.replace(location.pathname + "?v=" + Date.now());
+  } catch (e) { b.textContent = "Pas de réseau"; }
+  finally { setTimeout(() => { b.disabled = false; b.textContent = "Mettre à jour"; }, 4000); }
+};
 $("rPeriode").onchange = async e => { cfg.prefs = cfg.prefs || {}; cfg.prefs.periode = Number(e.target.value); await sauverCoffre(); planifier(); };
 $("rVerrou").onclick = verrouiller;
 $("rEffacer").onclick = effacerTout;
@@ -1118,7 +1132,7 @@ document.addEventListener("click", e => { const b = e.target.closest(".oeil"); i
 if (!window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") {
   $("vSous").textContent = "Ce navigateur est trop ancien ou la page n'est pas ouverte en HTTPS : utilisez Chrome à jour.";
 } else verrouiller();
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js", {updateViaCache: "none"}).catch(() => {});
 if (location.hostname === "localhost") window.__srs = {dechiffrerExport, combiner, demarrer: c => { cfg = c; cfg.prefs = cfg.prefs || {periode: 30}; pinSession = "0000"; demarrer(); }};   // tests locaux uniquement
 }
 </script>
