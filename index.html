@@ -116,6 +116,7 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
     #syn text{font-family:system-ui,"Segoe UI",Roboto,sans-serif}
     #syn .mono{font-family:Consolas,"Roboto Mono",ui-monospace,monospace}
     #syn .spin{animation:tour 1.7s linear infinite;transform-box:view-box}
+    #syn .clignote{animation:clig 1s steps(1) infinite}@keyframes clig{50%{opacity:0}}
     /* barre à 75 % de l'échelle initiale */
     .aideZoom{flex:none;display:flex;justify-content:center;align-items:center;gap:6px;padding:6px 8px;
     background:#fff;border-top:1px solid #d5dee6;touch-action:manipulation}
@@ -238,7 +239,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.1.4 (décembre 2026)";
+const VERSION = "1.1.7 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -252,6 +253,7 @@ const $ = id => document.getElementById(id);
 /* ---------------- état ---------------- */
 let cfg = null, pinSession = null, importEnAttente = null;
 let valeurs = new Map();              // "cid|field" -> [valeur, ms]
+let histo = new Map();                // "cid|field" -> [[ms, valeur], …] récents (niveau fixe ?)
 let schema = "", vueCourante = "syn", minuteur = null, enCours = false, cacheHisto = new Map();
 let derniereMaj = 0, cacheheHidden = 0;
 
@@ -342,7 +344,7 @@ const coffreExiste = () => { try { return !!localStorage.getItem(CLE_COFFRE); } 
 /* ---------------- écran de verrouillage ---------------- */
 function montrer(id) { for (const x of ["vImport","vNouveauPin","vPin"]) $(x).hidden = x !== id; }
 function verrouiller() {
-  cfg = null; pinSession = null; valeurs = new Map(); cacheHisto = new Map();
+  cfg = null; pinSession = null; valeurs = new Map(); histo = new Map(); cacheHisto = new Map();
   clearTimeout(minuteur); fermerFeuille();
   $("app").hidden = true; $("verrou").hidden = false;
   if (coffreExiste()) { montrer("vPin"); $("vSous").textContent = "Application verrouillée."; $("pinS").value = ""; setTimeout(() => $("pinS").focus(), 50); }
@@ -382,7 +384,7 @@ $("bImport").onclick = async () => {
 };
 function appliquerImport(c) {
   const prefs = cfg && cfg.prefs ? cfg.prefs : {periode: 30};
-  cfg = c; cfg.prefs = prefs; valeurs = new Map(); cacheHisto = new Map();
+  cfg = c; cfg.prefs = prefs; valeurs = new Map(); histo = new Map(); cacheHisto = new Map();
 }
 $("bPin").onclick = async () => {
   const a = $("pin1").value.trim(), b = $("pin2").value.trim(), m = $("mPin");
@@ -445,9 +447,41 @@ async function lireCanal(cid, params) {
 }
 function objetsSchema() { const s = cfg && cfg.synoptiques ? cfg.synoptiques[schema] : null; return s ? (s.objets || []) : []; }
 const termes = o => (o.termes || []).filter(t => t.canal && t.champ);
+const termesCle = (o, k) => (o[k] || []).filter(t => t.canal && t.champ);
+function somme(ts) {
+  if (!ts.length) return null; let tot = 0, ancien = null, recent = null;
+  for (const t of ts) { const r = valeurs.get(`${t.canal}|${t.champ}`); if (!r) return null;
+    tot += t.signe === "-" ? -r[0] : r[0]; if (ancien === null || r[1] < ancien) ancien = r[1]; if (recent === null || r[1] > recent) recent = r[1]; }
+  return [tot, ancien, recent];
+}
+/* débordement : niveau fixe au niveau de débordement ET débit entrant − débit sortant > écart (même règle que le PC).
+   Tout est pris au MÊME instant T = heure la plus récente couverte par tous les transmetteurs (ceux à pile envoient
+   1 fois/heure) : niveau à T (± 10 min), débits moyens sur 15 min avant T. T plus vieux que 75 min → « à vérifier ». */
+const DEB_FRAIS = 75 * 60e3, DEB_SYNCHRO = 10 * 60e3, DEB_MOYENNE = 15 * 60e3;
+function debordement(o) {
+  if (o.type !== "reservoir" || !o.canal || !o.champ) return null;
+  const te = termesCle(o, "q_entree"), ts = termesCle(o, "q_sortie"); if (!te.length || !ts.length) return null;
+  const niv = histo.get(`${o.canal}|${o.champ}`) || [], hs = [...te, ...ts].map(t => histo.get(`${t.canal}|${t.champ}`) || []);
+  if (!niv.length || hs.some(h => !h.length)) return null;
+  const T = Math.min(...[niv, ...hs].map(h => h[h.length - 1][0]));
+  const proche = h => { let m = h[0]; for (const q of h) if (Math.abs(q[0] - T) < Math.abs(m[0] - T)) m = q; return Math.abs(m[0] - T) <= DEB_SYNCHRO ? m[1] : null; };
+  const debit = h => { const ys = h.filter(q => q[0] >= T - DEB_MOYENNE && q[0] <= T).map(q => q[1]); return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : proche(h); };
+  const v = proche(niv), q = hs.map(debit); if (v === null || q.includes(null)) return null;
+  let nd = num(o.niv_deb); if (nd === null) nd = num(o.max); if (nd === null) return null;
+  const tol = Math.max(0.02, Math.abs(nd) * 0.01); if (v < nd - tol) return null;
+  const sg = (t, y) => t.signe === "-" ? -y : y;
+  const qe = te.reduce((a, t, i) => a + sg(t, q[i]), 0), qs = ts.reduce((a, t, i) => a + sg(t, q[te.length + i]), 0);
+  const marge = num(o.marge_deb), ecart = qe - qs; if (ecart <= (marge === null ? 2 : marge)) return null;
+  const raisons = [], r = niv.filter(x => x[0] >= T - 30 * 60e3 && x[0] <= T);
+  if (r.length < 3 || T - r[0][0] < 20 * 60e3) raisons.push("niveau non suivi sur 20 min");
+  else { const ys = r.map(x => x[1]); if (Math.max(...ys) - Math.min(...ys) > tol) return null; }
+  if (Date.now() - T > DEB_FRAIS) raisons.push("données anciennes (" + ageTxt(T) + ")");
+  return {ecart, qe, qs, t: T, certain: !raisons.length, raison: raisons.join(", ")};
+}
 function canauxSchema() {
   const ids = new Set();
-  for (const o of objetsSchema()) { if (o.canal) ids.add(String(o.canal)); for (const t of termes(o)) ids.add(String(t.canal)); }
+  for (const o of objetsSchema()) { if (o.canal) ids.add(String(o.canal));
+    for (const k of ["termes", "q_entree", "q_sortie"]) for (const t of termesCle(o, k)) ids.add(String(t.canal)); }
   return [...ids];
 }
 async function actualiser(manuel) {
@@ -459,7 +493,7 @@ async function actualiser(manuel) {
   const erreurs = [];
   await Promise.all(ids.map(async cid => {
     try {
-      const d = await lireCanal(cid, {results: 20});
+      const d = await lireCanal(cid, {results: 120});   // ≥ 30 min même à 15 s
       const ch = d.channel || {}, feeds = d.feeds || [];
       for (let i = 1; i <= 8; i++) {
         const f = "field" + i;
@@ -468,6 +502,8 @@ async function actualiser(manuel) {
           const v = num(feeds[j][f]);
           if (v !== null) { valeurs.set(`${cid}|${f}`, [v, Date.parse(feeds[j].created_at)]); break; }
         }
+        const serie = feeds.map(r => [Date.parse(r.created_at), num(r[f])]).filter(q => q[1] !== null);
+        if (serie.length) histo.set(`${cid}|${f}`, serie);
       }
     } catch (e) { erreurs.push(e.message); }
   }));
@@ -617,7 +653,7 @@ function svgReservoir(o) {
       s += `<line x1="${f1(xa)}" y1="${f1(gy)}" x2="${f1(xb)}" y2="${f1(gy)}" stroke="#8d6e63" stroke-width="2"/>`;
       for (let k = Math.trunc(xa) + 4; k < xb; k += 6) s += `<line x1="${k}" y1="${f1(gy)}" x2="${k - 5}" y2="${f1(gy + 5)}" stroke="#8d6e63"/>`;
     }
-    haut = y1 - 6; cy = y;
+    haut = y1 - 6; cy = y; var bordHaut = y1;
   } else if (f === "cyl") {
     const e = Math.max(5, w * 0.22), x1 = x - w, x2 = x + w, yt = y - h + e, yb = y + h - e;
     s += `<rect x="${f1(x1)}" y="${f1(yt)}" width="${f1(2 * w)}" height="${f1(yb - yt)}" fill="${vide}"/><ellipse cx="${x}" cy="${f1(yb)}" rx="${f1(w)}" ry="${f1(e)}" fill="${vide}"/>`;
@@ -626,7 +662,7 @@ function svgReservoir(o) {
     s += `<line x1="${f1(x1)}" y1="${f1(yt)}" x2="${f1(x1)}" y2="${f1(yb)}" stroke="${trait}" stroke-width="2"/><line x1="${f1(x2)}" y1="${f1(yt)}" x2="${f1(x2)}" y2="${f1(yb)}" stroke="${trait}" stroke-width="2"/>`;
     s += `<path d="M${f1(x1)} ${f1(yb)} A${f1(w)} ${f1(e)} 0 0 0 ${f1(x2)} ${f1(yb)}" fill="none" stroke="${trait}" stroke-width="2"/>`;
     s += `<ellipse cx="${x}" cy="${f1(yt)}" rx="${f1(w)}" ry="${f1(e)}" fill="${p === null || p < 0.97 ? toit : "#7fb3e8"}" stroke="${trait}" stroke-width="2"/>`;
-    haut = yt - e; cy = (yt + yb) / 2 + e * 0.3;
+    haut = yt - e; cy = (yt + yb) / 2 + e * 0.3; var bordHaut = yt;
   } else {
     const th = h * 0.36, ty = y - h + th * 1.5, x1 = x - w, x2 = x + w, y1 = ty - th, y2 = ty + th, cb = y2 + th * 0.6, cw = Math.max(5, w * 0.22);
     s += `<polygon points="${f1(x1)},${f1(y2)} ${f1(x2)},${f1(y2)} ${f1(x + w * 0.3)},${f1(cb)} ${f1(x - w * 0.3)},${f1(cb)}" fill="${p ? eau : vide}" stroke="${trait}" stroke-width="2"/>`;
@@ -634,7 +670,7 @@ function svgReservoir(o) {
     for (let k = 1; k < 4; k++) { const yk = cb + (y + h - cb) * k / 4; s += `<line x1="${f1(x - cw)}" y1="${f1(yk)}" x2="${f1(x + cw)}" y2="${f1(yk)}" stroke="#90a4ae"/>`; }
     s += `<line x1="${f1(x - cw * 2.6)}" y1="${f1(y + h)}" x2="${f1(x + cw * 2.6)}" y2="${f1(y + h)}" stroke="#8d6e63" stroke-width="3"/>`;
     s += cuve(x1, y1, x2, y2) + `<path d="M${f1(x1)} ${f1(y1)} A${f1(w)} ${f1(th * 0.5)} 0 0 1 ${f1(x2)} ${f1(y1)} Z" fill="${toit}" stroke="${trait}" stroke-width="2"/>`;
-    haut = y1 - th * 0.5; cy = ty;
+    haut = y1 - th * 0.5; cy = ty; var bordHaut = y1;
   }
   if (p !== null) {
     const coulT = p > 0.55 ? "#ffffff" : "#1f2d3d", tt = w > 35 ? 11 : 8;
@@ -642,6 +678,14 @@ function svgReservoir(o) {
     else s += T(x, cy, `${Math.round(p * 100)} %`, {t:tt, g:1, f:coulT, cap:1});
   }
   if (cap) s += T(x, y + h + 4, `${Math.round(cap)} m³`, {t:9, f:"#666666", b:"n"});
+  const deb = debordement(o);
+  if (deb) {                                     // eau qui passe par-dessus les bords + bandeau clignotant
+    for (const [sx, k] of [[x - w, -1], [x + w, 1]])
+      s += `<path d="M${f1(sx)} ${f1(bordHaut + 2)} Q${f1(sx + 9 * k)} ${f1(bordHaut + 8)} ${f1(sx + 5 * k)} ${f1(bordHaut + 18)} T${f1(sx + 9 * k)} ${f1(bordHaut + 30)}" fill="none" stroke="#4a90d9" stroke-width="3" stroke-linecap="round"/>`;
+    const hT = Date.now() - deb.t < 10 * 60e3 ? "" : " à " + new Date(deb.t).toTimeString().slice(0, 5);
+    const txt = (deb.certain ? `⚠ DÉBORDEMENT ≈ ${deb.ecart.toFixed(1)} m³/h` : `? Débordement à vérifier ≈ ${deb.ecart.toFixed(1)} m³/h`) + hT, lw = largeur(txt, 10 * TXT, true), yb = y + h + (cap ? 20 : 6);
+    s += `<g${deb.certain ? ' class="clignote"' : ""}><rect x="${f1(x - lw / 2 - 5)}" y="${f1(yb)}" width="${f1(lw + 10)}" height="${f1(10 * TXT * 1.25 + 4)}" fill="${deb.certain ? "#d62728" : "#e65100"}" rx="3"/>` + T(x, yb + 2, txt, {t:10, g:1, f:"#fff", b:"n"}) + `</g>`;
+  }
   const lignesN = couper(o.nom, Math.max(2 * w + 30, 110), 12 * TXT);
   const [lxR, lyR] = decal(o);
   s += T(x + lxR, haut - 4 + lyR, lignesN.join("\n"), {t:12, g:1, b:"s"});
@@ -865,6 +909,8 @@ function detailObjet(id) {
   if (r) lignes += `<tr><td>Mesure du</td><td>${dateTxt(r[1])} (${ageTxt(r[1])})</td></tr>`;
   if (num(o.bas) !== null || num(o.haut) !== null) lignes += `<tr><td>Seuils</td><td>${num(o.bas) ?? "—"} / ${num(o.haut) ?? "—"}</td></tr>`;
   if (o.type === "pompe") lignes += `<tr><td>Seuil de marche</td><td>${num(o.seuil) ?? 0.5}</td></tr>`;
+  const deb = debordement(o);
+  if (deb) lignes += `<tr><td style="color:${deb.certain ? "#d62728" : "#e65100"}"><b>${deb.certain ? "DÉBORDEMENT" : "Débordement à vérifier"}</b></td><td>à ${new Date(deb.t).toTimeString().slice(0, 5)} : entrée ${deb.qe.toFixed(1)} − sortie ${deb.qs.toFixed(1)} = <b>${deb.ecart.toFixed(1)} m³/h</b> (moy. 15 min)<br><small>${esc(deb.raison || "données récentes et synchrones")}</small></td></tr>`;
   if (o.type === "reservoir" && capacite(o)) lignes += `<tr><td>Capacité</td><td>${Math.round(capacite(o))} m³</td></tr>`;
   const bouton = o.canal ? `<button class="btn prim" id="fCourbe" style="margin-top:14px;width:100%">Voir les courbes de ce canal</button>` : "";
   ouvrirFeuille(`<p style="margin:0;color:var(--doux);font-size:14px">${esc(TYPES[o.type] || o.type)}</p><h2>${esc(o.nom || "")}</h2>
@@ -873,14 +919,16 @@ function detailObjet(id) {
   if (o.canal) $("fCourbe").onclick = () => { fermerFeuille(); $("choixCanal").value = String(o.canal); champFocus = o.champ; allerVue("courbes"); };
 }
 function alarmes() {
-  return objetsSchema().filter(o => lie(o) && o.type !== "texte").map(o => ({o, ...valeur(o)})).filter(a => a.etat === "alarme" || a.etat === "vieux");
+  return objetsSchema().filter(o => lie(o) && o.type !== "texte").map(o => { const d = debordement(o); return d ? {o, v: d.ecart, etat: "debordement", sur: d.certain, raison: d.raison} : {o, ...valeur(o)}; })
+    .filter(a => a.etat === "alarme" || a.etat === "vieux" || a.etat === "debordement");
 }
 function majBadge() { const n = alarmes().length, b = $("badge"); b.textContent = n ? `⚠ ${n}` : "✓"; b.classList.toggle("zero", !n); b.setAttribute("aria-label", n ? `${n} alarme(s)` : "Aucune alarme"); }
 $("badge").onclick = () => {
   const a = alarmes();
   if (!a.length) { ouvrirFeuille(`<h2>Aucune alarme</h2><p>Toutes les valeurs du schéma « ${esc(schema)} » sont normales et récentes.</p>`); return; }
-  ouvrirFeuille(`<h2>Alarmes — ${esc(schema)}</h2>` + a.sort((x, y) => (x.etat === "alarme" ? 0 : 1) - (y.etat === "alarme" ? 0 : 1)).map(x =>
-    `<button class="alarmeL" data-id="${x.o.id}"><span><b>${esc(x.o.nom || TYPES[x.o.type])}</b><br><small style="color:${COUL_ETAT[x.etat]}">${x.etat === "alarme" ? "Seuil dépassé" : "Donnée ancienne (" + esc(age(x.o)[0]) + ")"}</small></span><span style="font-family:Consolas,monospace;white-space:nowrap">${esc(texteValeur(x.o, x.v))}</span></button>`).join(""));
+  const rang = x => x.etat === "debordement" ? (x.sur ? 0 : 1) : x.etat === "alarme" ? 2 : 3;
+  ouvrirFeuille(`<h2>Alarmes — ${esc(schema)}</h2>` + a.sort((x, y) => rang(x) - rang(y)).map(x =>
+    `<button class="alarmeL" data-id="${x.o.id}"><span><b>${esc(x.o.nom || TYPES[x.o.type])}</b><br><small style="color:${x.etat === "vieux" || (x.etat === "debordement" && !x.sur) ? COUL_ETAT.vieux : "#d62728"}">${x.etat === "debordement" ? (x.sur ? "DÉBORDEMENT" : "Débordement à vérifier : " + esc(x.raison)) : x.etat === "alarme" ? "Seuil dépassé" : "Donnée ancienne (" + esc(age(x.o)[0]) + ")"}</small></span><span style="font-family:Consolas,monospace;white-space:nowrap">${x.etat === "debordement" ? "≈ " + x.v.toFixed(1) + " m³/h" : esc(texteValeur(x.o, x.v))}</span></button>`).join(""));
   document.querySelectorAll(".alarmeL").forEach(b => b.onclick = () => detailObjet(Number(b.dataset.id)));
 };
 
