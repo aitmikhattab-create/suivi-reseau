@@ -196,6 +196,8 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
           <div class="ligne"><div>Canaux<small id="rCanaux"></small></div></div>
           <div class="ligne"><div>Actualisation automatique</div>
             <select id="rPeriode" aria-label="Période d'actualisation"><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></div>
+          <div class="ligne"><div>Taille des valeurs du synoptique<small>Les noms et icônes restent à 140 %</small></div>
+            <select id="rValeurs" aria-label="Taille des valeurs"><option value="1.2">120 %</option><option value="1.4">140 %</option><option value="1.6">160 %</option><option value="1.8">180 %</option><option value="2">200 %</option></select></div>
         </div>
         <h2>Sécurité</h2>
         <div class="carte">
@@ -239,7 +241,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.1.9 (décembre 2026)";
+const VERSION = "1.2.0 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -551,7 +553,7 @@ function formule(o) {
 }
 
 /* ---------------- géométrie (identique au PC) ---------------- */
-let ECH = 1, TXT = 1;           // TXT : taille des textes réglée sur le PC (par schéma)
+let ECH = 1, TXT = 1, VAL = 1.6; // TXT : taille des textes (PC, par schéma) ; VAL : taille des valeurs (réglage du téléphone, 160 %)
 function capacite(o) { const c = num(o.capacite); if (c && c > 0) return c; const m = /\bR\s*-?\s*(\d{2,6})\b/i.exec(String(o.nom || "")); return m ? Number(m[1]) : null; }
 function forme(o) { const f = String(o.forme || "").toLowerCase(); return f.startsWith("sur") ? "sur" : f.startsWith("cyl") ? "cyl" : "rect"; }
 function dims0(o) {
@@ -614,7 +616,7 @@ function couper(texte, maxPx, taille) {
 }
 function T(x, y, txt, o = {}) {
   const base = {s:"auto", n:"hanging", c:"central"}[o.b || "c"];
-  const fs = (o.t || 10) * (o.cap ? Math.min(TXT, o.cap) : TXT), lignes = String(txt ?? "").split("\n"), lh = fs * 1.25;
+  const fs = (o.t || 10) * (o.v ? VAL : o.cap ? Math.min(TXT, o.cap) : TXT), lignes = String(txt ?? "").split("\n"), lh = fs * 1.25;
   const y0 = (o.b || "c") === "s" ? y - (lignes.length - 1) * lh : (o.b || "c") === "c" ? y - (lignes.length - 1) * lh / 2 : y;
   const corps = lignes.length === 1 ? esc(txt) : lignes.map((l, i) => `<tspan x="${f1(x)}" y="${f1(y0 + i * lh)}">${esc(l)}</tspan>`).join("");
   return `<text x="${f1(x)}" y="${f1(y0)}" font-size="${f1(fs)}" ${o.g ? 'font-weight="bold"' : ""} fill="${o.f || "#1f2d3d"}" text-anchor="${o.a || "middle"}" dominant-baseline="${base}"${o.m ? ' class="mono"' : ""}>${corps}</text>`;
@@ -624,15 +626,17 @@ function arcPath(cx, cy, r, a0, a1) { // degrés, sens horaire à l'écran
   const [x0, y0] = p(a0), [x1, y1] = p(a1); const grand = (a1 - a0) % 360 > 180 ? 1 : 0;
   return `M${f1(x0)} ${f1(y0)} A${f1(r)} ${f1(r)} 0 ${grand} 1 ${f1(x1)} ${f1(y1)}`;
 }
-function cercle(o, x, y, r, v, etat, p) {
+function rCadran(r) { return r * Math.max(1, 1 + (VAL - 1) * 0.5); }   // le cadran grandit avec les valeurs
+function cercle(o, x, y, r0, v, etat, p) {
+  const r = rCadran(r0);
   const fond = couleurValide(o.couleur) || COUL_DEFAUT[o.type] || "#111111", cl = claire(fond);
   const bordC = {ok:"#2e7d32", alarme:"#d62728"}[etat] || "#777777";
   const chiffres = cl ? ({ok:"#1b5e20", alarme:"#c62828"}[etat] || "#555555") : ({ok:"#3cff3c", alarme:"#ff4d4d"}[etat] || "#aaaaaa");
   let s = `<circle cx="${x}" cy="${f1(y)}" r="${r}" fill="${fond}" stroke="${bordC}" stroke-width="3"/>`;
   if (p !== null && p !== undefined && p > 0) s += `<path d="${arcPath(x, y, r + 4, -90, -90 + 359.9 * p)}" fill="none" stroke="#4a90d9" stroke-width="4"/>`;
   const txt = v !== null ? nombre(o, v) : "—", taille = txt.length <= 5 ? 13 : txt.length <= 7 ? 11 : 9;
-  s += T(x, y - (o.unite ? 5 : 0), txt, {t: Math.trunc(taille * r / 30), g:1, f:chiffres, m:1, cap:1});
-  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, Math.trunc(8 * r / 30)), f: cl ? "#333333" : "#cccccc", cap:1});
+  s += T(x, y - (o.unite ? 5 * VAL : 0), txt, {t: taille * r0 / 30, g:1, f:chiffres, m:1, v:1});
+  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, 8 * r0 / 30), f: cl ? "#333333" : "#cccccc", v:1});
   const [ag, coul] = age(o); if (ag) s += T(x, y + r + 5, ag, {t:7, f:coul, b:"n"});
   return s;
 }
@@ -689,12 +693,12 @@ function svgReservoir(o) {
   const lignesN = couper(o.nom, Math.max(2 * w + 30, 110), 12 * TXT);
   const [lxR, lyR] = decal(o);
   s += T(x + lxR, haut - 4 + lyR, lignesN.join("\n"), {t:12, g:1, b:"s"});
-  if (lie(o)) s += cercle(o, x, haut - 56 - 14 * TXT - (lignesN.length - 1) * 12 * TXT * 1.25, 26, v, etat, p);
+  if (lie(o)) s += cercle(o, x, haut - 30 - rCadran(26) - 14 * TXT - (lignesN.length - 1) * 12 * TXT * 1.25, 26, v, etat, p);
   return s;
 }
 function pageSecteur(o) {   // le nom passe à la ligne ; le cadre grandit en hauteur
   const t = TXT, val = texteValeur(o, valeur(o).v);
-  const tv = Math.min(t, 1.2);                 // la valeur grandit peu
+  const tv = VAL;                              // valeur : taille des valeurs du téléphone
   let w = Math.max(75, val.length * 14 * tv * 0.29 + 12);
   const lignes = couper(o.nom, 2 * w - 16, 12 * t);
   w = Math.max(w, Math.max(...lignes.map(x => x.length)) * 12 * t * 0.29 + 10);
@@ -706,16 +710,16 @@ function svgSecteur(o) {
   let s = `<rect x="${f1(x - w)}" y="${f1(y - h)}" width="${f1(2 * w)}" height="${f1(2 * h)}" fill="${al ? "#fdecea" : "#e8f5e9"}" stroke="${al ? "#d62728" : "#2e7d32"}" stroke-width="${al ? 3 : 2}"/>`;
   const hc = lignes.length * lh + vh;
   s += T(x, y - hc / 2 + lignes.length * lh / 2, lignes.join("\n"), {t:12, g:1});
-  if (val) s += T(x, y + hc / 2 - vh / 2, val, {t:14, g:1, f:COUL_ETAT[etat], cap:1.2});
+  if (val) s += T(x, y + hc / 2 - vh / 2, val, {t:14, g:1, f:COUL_ETAT[etat], v:1});
   const [ag, coul] = age(o); if (ag) s += T(x, y + h + 3, ag, {t:8, f:coul, b:"n"});
   return s;
 }
-function svgIndicateur(o) { const r = DEMI.indicateur[0], {v, etat} = valeur(o); const [lx, ly] = decal(o); return T(o.x + lx, o.y - r - 5 + ly, couper(o.nom, 120, 9 * TXT).join("\n"), {t:9, g:1, b:"s"}) + cercle(o, o.x, o.y, r, v, etat); }
+function svgIndicateur(o) { const r = DEMI.indicateur[0], {v, etat} = valeur(o); const [lx, ly] = decal(o); return T(o.x + lx, o.y - rCadran(r) - 5 + ly, couper(o.nom, 120, 9 * TXT).join("\n"), {t:9, g:1, b:"s"}) + cercle(o, o.x, o.y, r, v, etat); }
 function svgCalcul(o) {
-  const x = o.x, y = o.y, r = DEMI.calcul[0], {v, etat} = valeur(o), bx = x + r * 0.78, by = y - r * 0.78;
+  const x = o.x, y = o.y, r0 = DEMI.calcul[0], r = rCadran(r0), {v, etat} = valeur(o), bx = x + r * 0.78, by = y - r * 0.78;
   const [lx, ly] = decal(o);
-  return T(x + lx, y - r - 5 + ly, couper(o.nom, 120, 9 * TXT).join("\n"), {t:9, g:1, b:"s"}) + `<circle cx="${x}" cy="${y}" r="${r + 5}" fill="none" stroke="#ff9800" stroke-width="1.5" stroke-dasharray="4 3"/>`
-    + cercle(o, x, y, r, v, etat) + `<circle cx="${f1(bx)}" cy="${f1(by)}" r="10" fill="#ff9800" stroke="#fff" stroke-width="2"/>` + T(bx, by, "Σ", {t:10, g:1, f:"#fff"});
+  return T(x + lx, y - r - 8 + ly, couper(o.nom, 120, 9 * TXT).join("\n"), {t:9, g:1, b:"s"}) + `<circle cx="${x}" cy="${y}" r="${f1(r + 5)}" fill="none" stroke="#ff9800" stroke-width="1.5" stroke-dasharray="4 3"/>`
+    + cercle(o, x, y, r0, v, etat) + `<circle cx="${f1(bx)}" cy="${f1(by)}" r="10" fill="#ff9800" stroke="#fff" stroke-width="2"/>` + T(bx, by, "Σ", {t:10, g:1, f:"#fff"});
 }
 function svgPompe(o) {
   const x = o.x, y = o.y, r = DEMI.pompe[0], {v} = valeur(o), st = etatPompe(o);
@@ -728,7 +732,7 @@ function svgPompe(o) {
   // le triangle tourne quand la pompe est en marche
   s += st === "marche" ? `<g class="spin" style="transform-origin:${x}px ${y}px"><polygon points="${pts}" fill="#fff"/></g>` : `<polygon points="${pts}" fill="#fff"/>`;
   s += T(x, y + r + 9, {marche:"EN MARCHE", arret:"ARRÊT", vieux:"? donnée ancienne", inconnu:"—"}[st], {t:9, g:1, b:"n", f:{marche:"#2e7d32", arret:"#c62828"}[st] || "#777777"});
-  if (v !== null) { s += T(x, y + r + 9 + 15 * TXT, texteValeur(o, v), {t:8, f:"#555555", b:"n"}); const [ag, coul] = age(o); s += T(x, y + r + 9 + 28 * TXT, ag, {t:7, f:coul, b:"n"}); }
+  if (v !== null) { s += T(x, y + r + 9 + 15 * TXT, texteValeur(o, v), {t:8, g:1, f:"#555555", b:"n", v:1}); const [ag, coul] = age(o); s += T(x, y + r + 9 + 15 * TXT + 11 * VAL + 3, ag, {t:7, f:coul, b:"n"}); }
   return s;
 }
 function svgNoeud(o) {
@@ -782,7 +786,7 @@ function dessinerSyn(recadrer) {
   const sc = cfg.synoptiques ? cfg.synoptiques[schema] : null;
   $("synVide").hidden = !!(sc && (sc.objets || []).length);
   if (!sc) { $("syn").innerHTML = ""; return; }
-  ECH = (num(sc.echelle) || 1) * tailleTel(); TXT = (sc.telephone && !sc.texte_regle) ? 1.4 : (num(sc.texte) || 1); pointsAnim = [];   // version téléphone : 140 % par défaut
+  ECH = (num(sc.echelle) || 1) * tailleTel(); TXT = (sc.telephone && !sc.texte_regle) ? 1.4 : (num(sc.texte) || 1); VAL = tailleValeurs(); pointsAnim = [];   // version téléphone : 140 % par défaut
   const objs = new Map((sc.objets || []).map(o => [o.id, o]));
   let s = "";
   if (sc.fond && String(sc.fond).startsWith("data:image/")) s += `<image href="${esc(sc.fond)}" x="0" y="0"/>`;
@@ -813,6 +817,7 @@ requestAnimationFrame(animer);
 setInterval(() => { if (cfg && vueCourante === "syn" && !document.hidden) dessinerSyn(false); }, 60000);
 
 /* ---------------- taille des objets et des textes (propre au téléphone) ---------------- */
+function tailleValeurs() { return Math.min(2.2, Math.max(1, num(cfg && cfg.prefs && cfg.prefs.valeurs) || 1.6)); }
 function tailleTel() { return Math.min(2.5, Math.max(0.6, num(cfg && cfg.prefs && cfg.prefs.taille) || 1)); }
 let bulleMinuteur = null;
 async function changerTaille(pas) {
@@ -933,7 +938,7 @@ $("badge").onclick = () => {
 };
 
 /* ---------------- graphiques ---------------- */
-function pasTemps(span) { const h = 3600e3; for (const p of [h, 3 * h, 6 * h, 12 * h, 24 * h, 48 * h, 7 * 24 * h]) if (span / p <= 6) return p; return 14 * 24 * h; }
+function pasTemps(span) { const h = 3600e3, m = 60e3; for (const p of [5 * m, 10 * m, 15 * m, 30 * m, h, 3 * h, 6 * h, 12 * h, 24 * h, 48 * h, 7 * 24 * h]) if (span / p <= 6) return p; return 14 * 24 * h; }
 function pasValeur(span) { const brut = span / 4, m = 10 ** Math.floor(Math.log10(brut || 1)); for (const k of [1, 2, 2.5, 5, 10]) if (brut <= k * m) return k * m; return 10 * m; }
 const sondeCouleur = document.createElement("span"); sondeCouleur.hidden = true; document.body.appendChild(sondeCouleur);
 function cssVar(n) { sondeCouleur.style.color = `var(${n})`; return getComputedStyle(sondeCouleur).color || "#888"; }   // résout light-dark()
@@ -946,7 +951,12 @@ function dessinerGraph(cv, series, curseur, opt = {}) {
   const ss = series.filter(s => s.xs.length);
   if (!ss.length) { c.fillStyle = doux; c.font = "14px system-ui"; c.textAlign = "center"; c.fillText(opt.vide || "Pas de données", W / 2, H / 2); cv._g = null; return; }
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const s of ss) { x0 = Math.min(x0, s.xs[0]); x1 = Math.max(x1, s.xs[s.xs.length - 1]); for (const y of s.ys) { if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  for (const s of ss) { x0 = Math.min(x0, s.xs[0]); x1 = Math.max(x1, s.xs[s.xs.length - 1]); }
+  cv._plein = {x0, x1};
+  const vue = opt.vue && opt.vue.b > opt.vue.a ? opt.vue : null, zoome = vue && (vue.a > x0 || vue.b < x1);
+  if (vue) { const sp = Math.min(vue.b - vue.a, x1 - x0), a = Math.min(Math.max(vue.a, x0), x1 - sp); x0 = a; x1 = a + sp; }
+  for (const s of ss) s.xs.forEach((t, i) => { if (t < x0 || t > x1) return; const y = s.ys[i]; if (y < y0) y0 = y; if (y > y1) y1 = y; });
+  if (y0 === Infinity) { y0 = 0; y1 = 1; }
   if (y1 === y0) { y0 -= 1; y1 += 1; } const py = (y1 - y0) * 0.06; y0 -= py; y1 += py; if (x1 === x0) x1 = x0 + 3600e3;
   const pv = pasValeur(y1 - y0), lab = v => Math.abs(pv) < 1 ? v.toFixed(pv < 0.1 ? 2 : 1) : String(Math.round(v));
   c.font = "11px system-ui"; let L = 8; for (let v = Math.ceil(y0 / pv) * pv; v <= y1; v += pv) L = Math.max(L, c.measureText(lab(v)).width + 10);
@@ -957,13 +967,17 @@ function dessinerGraph(cv, series, curseur, opt = {}) {
   c.textAlign = "center"; c.textBaseline = "top";
   for (let t = dz.getTime(); t <= x1; t += pt) { if (t < x0) continue; const x = Math.round(X(t)) + 0.5, d = new Date(t);
     c.beginPath(); c.moveTo(x, Tm); c.lineTo(x, H - B); c.stroke();
-    c.fillText(pt >= 24 * 3600e3 || (d.getHours() === 0 && d.getMinutes() === 0) ? `${p2(d.getDate())}/${p2(d.getMonth() + 1)}` : `${p2(d.getHours())}h`, x, H - B + 4); }
+    c.fillText(pt >= 24 * 3600e3 || (d.getHours() === 0 && d.getMinutes() === 0) ? `${p2(d.getDate())}/${p2(d.getMonth() + 1)}` : pt < 3600e3 ? `${p2(d.getHours())}:${p2(d.getMinutes())}` : `${p2(d.getHours())}h`, x, H - B + 4); }
+  c.save(); c.beginPath(); c.rect(L, Tm - 2, W - L - R, H - Tm - B + 4); c.clip();   // courbes coupées au cadre (zoom)
   for (const s of ss) {
     c.strokeStyle = s.coul; c.lineWidth = s.calc ? 2.4 : 1.6; c.setLineDash(s.calc ? [7, 4] : []); c.beginPath();
     s.xs.forEach((t, i) => { const x = X(t), y = Y(s.ys[i]); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
   }
-  c.setLineDash([]);
+  c.setLineDash([]); c.restore();
   cv._g = {x0, x1, L, R, W};
+  if (zoome) { const z = `🔍 ×${((cv._plein.x1 - cv._plein.x0) / (x1 - x0)).toFixed(1).replace(".", ",")} · double-touche = tout`;
+    c.font = "11px system-ui"; c.textAlign = "right"; c.textBaseline = "top"; const zw = c.measureText(z).width;
+    c.fillStyle = cssVar("--carte"); c.globalAlpha = 0.85; c.fillRect(W - R - zw - 8, Tm + 2, zw + 6, 16); c.globalAlpha = 1; c.fillStyle = doux; c.fillText(z, W - R - 5, Tm + 4); }
   if (curseur !== null && curseur !== undefined && curseur >= x0 && curseur <= x1) {
     const xc = Math.round(X(curseur)) + 0.5; c.strokeStyle = doux; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(xc, Tm); c.lineTo(xc, H - B); c.stroke(); c.setLineDash([]);
     const lignes = []; let tRef = null;
@@ -980,15 +994,45 @@ function dessinerGraph(cv, series, curseur, opt = {}) {
     }
   }
 }
-function brancherCurseur(cv, rappel) {
-  const mv = e => { const g = cv._g; if (!g) return; const r = cv.getBoundingClientRect(); const x = e.clientX - r.left;
-    rappel(g.x0 + Math.min(1, Math.max(0, (x - g.L) / (g.W - g.L - g.R))) * (g.x1 - g.x0)); };
-  cv.addEventListener("pointerdown", mv); cv.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "mouse") mv(e); });
+function brancherCurseur(cv, rappel, zoom) {   // zoom = {lire: () => vue, ecrire: vue => …}
+  const doigts = new Map(); let pince = null, dernierTap = 0, xTap = 0;
+  const plot = () => { const g = cv._g, r = cv.getBoundingClientRect(); return g ? {g, r, l: r.left + g.L, w: g.W - g.L - g.R} : null; };
+  const mv = e => { const p = plot(); if (!p) return; rappel(p.g.x0 + Math.min(1, Math.max(0, (e.clientX - p.l) / p.w)) * (p.g.x1 - p.g.x0)); };
+  const fenetre = (tRef, xEcran, span) => {      // garde l'instant tRef sous le doigt
+    const p = plot(), pl = cv._plein; if (!p || !pl) return;
+    const tot = pl.x1 - pl.x0; span = Math.min(tot, Math.max(Math.min(tot, 10 * 60e3), span));
+    let a = tRef - (xEcran - p.l) / p.w * span; a = Math.min(Math.max(a, pl.x0), pl.x1 - span);
+    zoom.ecrire(span >= tot * 0.999 ? null : {a, b: a + span});
+  };
+  const debutPince = () => { const [p1, p2] = [...doigts.values()], p = plot(); if (!p) return;
+    const xm = (p1.x + p2.x) / 2; pince = {d: Math.max(20, Math.abs(p1.x - p2.x)), t: p.g.x0 + (xm - p.l) / p.w * (p.g.x1 - p.g.x0), span: p.g.x1 - p.g.x0};
+    rappel(null); };
+  cv.addEventListener("pointerdown", e => {
+    doigts.set(e.pointerId, {x: e.clientX});
+    if (doigts.size === 2 && zoom) { debutPince(); return; }
+    if (doigts.size > 1) return;
+    const n = Date.now();
+    if (zoom && e.pointerType !== "mouse" && n - dernierTap < 320 && Math.abs(e.clientX - xTap) < 30) { zoom.ecrire(null); dernierTap = 0; return; }
+    dernierTap = n; xTap = e.clientX; mv(e);
+  });
+  cv.addEventListener("pointermove", e => {
+    if (doigts.has(e.pointerId)) doigts.get(e.pointerId).x = e.clientX;
+    if (pince && doigts.size >= 2) { const [p1, p2] = [...doigts.values()];
+      fenetre(pince.t, (p1.x + p2.x) / 2, pince.span * pince.d / Math.max(20, Math.abs(p1.x - p2.x))); return; }
+    if (!pince && (e.buttons || e.pointerType === "mouse")) mv(e);
+  });
+  const fin = e => { doigts.delete(e.pointerId); if (doigts.size < 2) pince = null; };
+  cv.addEventListener("pointerup", fin); cv.addEventListener("pointercancel", fin); cv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") fin(e); });
+  if (zoom) {
+    cv.addEventListener("wheel", e => { const p = plot(); if (!p) return; e.preventDefault();      // molette (PC) : agrandir
+      fenetre(p.g.x0 + (e.clientX - p.l) / p.w * (p.g.x1 - p.g.x0), e.clientX, (p.g.x1 - p.g.x0) * (e.deltaY > 0 ? 1.25 : 0.8)); }, {passive: false});
+    cv.addEventListener("dblclick", () => zoom.ecrire(null));
+  }
 }
 
 /* ---------------- onglet Courbes ---------------- */
 const PERIODES = [["24 h", 1], ["2 j", 2], ["7 j", 7], ["30 j", 30]];
-let joursC = 1, joursS = 1, champFocus = null, curseurC = null, donneesC = null;
+let joursC = 1, joursS = 1, champFocus = null, curseurC = null, donneesC = null, zoomC = null, zoomS = null;
 function construireSeg() {
   for (const [id, quoi] of [["segC", "C"], ["segS", "S"]]) {
     const seg = $(id); seg.innerHTML = "";
@@ -1027,14 +1071,16 @@ async function chargerCourbes() {
   zone.innerHTML = champs.map((f, i) => { const s = donneesC[f], n = s.ys.length;
     const dern = n ? `${(+s.ys[n - 1].toPrecision(5))} · ${ageTxt(s.xs[n - 1])}` : "pas de donnée";
     return `<div class="carte"><h3>${esc(s.nom)}<span>${esc(dern)}</span></h3><canvas class="graph" data-f="${f}"></canvas></div>`; }).join("")
+    + (champs.length ? `<p class="info">Touchez pour lire les valeurs · pincez à deux doigts pour agrandir (tous les champs ensemble) · double-touchez pour revenir.</p>` : "")
     || `<p class="info">Aucun champ dans ce canal.</p>`;
-  curseurC = null;
-  zone.querySelectorAll("canvas").forEach((cv, i) => brancherCurseur(cv, t => { curseurC = t; redessinerCourbes(); }));
+  curseurC = null; zoomC = null;                 // le zoom est commun à tous les champs du canal
+  zone.querySelectorAll("canvas").forEach((cv, i) => brancherCurseur(cv, t => { curseurC = t; redessinerCourbes(); },
+    {lire: () => zoomC, ecrire: v => { zoomC = v; redessinerCourbes(); }}));
   redessinerCourbes();
 }
 function redessinerCourbes() {
   $("courbesZone").querySelectorAll("canvas").forEach((cv, i) => { const s = donneesC[cv.dataset.f];
-    dessinerGraph(cv, [{nom: s.nom, xs: s.xs, ys: s.ys, coul: COULEURS[(Number(cv.dataset.f.slice(5)) - 1) % 8]}], curseurC); });
+    dessinerGraph(cv, [{nom: s.nom, xs: s.xs, ys: s.ys, coul: COULEURS[(Number(cv.dataset.f.slice(5)) - 1) % 8]}], curseurC, {vue: zoomC}); });
 }
 
 /* ---------------- onglet Superposition ---------------- */
@@ -1055,7 +1101,7 @@ function combiner(ts) {
 async function chargerSuperpo() {
   const cs = cfg.superposition || [], info = $("infoSup");
   if (!cs.length) { $("puces").innerHTML = ""; info.textContent = "Aucune courbe de superposition dans la configuration (onglet Superposition du PC)."; dessinerGraph($("gSup"), [], null, {vide: "Aucune courbe"}); return; }
-  info.textContent = "Chargement…";
+  info.textContent = "Chargement…"; zoomS = null;
   const ids = new Set(); for (const it of cs) { if (it.type === "mesure" && it.canal) ids.add(String(it.canal)); for (const t of it.termes || []) if (t.canal) ids.add(String(t.canal)); }
   const donnees = {}, err = [];
   await Promise.all([...ids].map(async cid => { try { donnees[cid] = seriesCanal(await historique(cid, joursS)); } catch (e) { err.push(e.message); } }));
@@ -1069,11 +1115,11 @@ async function chargerSuperpo() {
   $("puces").innerHTML = seriesS.map((s, i) => `<button class="puce" data-i="${i}" aria-pressed="${!cachees.has(i)}"><i style="background:${s.coul}${s.calc ? ";background:repeating-linear-gradient(90deg," + s.coul + " 0 5px,transparent 5px 8px)" : ""}"></i>${esc(s.nom)}</button>`).join("");
   $("puces").querySelectorAll(".puce").forEach(b => b.onclick = () => { const i = Number(b.dataset.i); cachees.has(i) ? cachees.delete(i) : cachees.add(i); b.setAttribute("aria-pressed", String(!cachees.has(i))); redessinerSuperpo(); });
   const vides = seriesS.filter(s => !s.xs.length).map(s => s.nom);
-  info.textContent = (vides.length ? "Sans données : " + vides.join(", ") + ". " : "") + (err.length ? "Erreur : " + err.join(" ; ") : "Touchez le graphique pour lire les valeurs.");
+  info.textContent = (vides.length ? "Sans données : " + vides.join(", ") + ". " : "") + (err.length ? "Erreur : " + err.join(" ; ") : "Touchez pour lire les valeurs · pincez à deux doigts pour agrandir · double-touchez pour revenir.");
   redessinerSuperpo();
 }
-function redessinerSuperpo() { dessinerGraph($("gSup"), seriesS.filter((s, i) => !cachees.has(i)), curseurS); }
-brancherCurseur($("gSup"), t => { curseurS = t; redessinerSuperpo(); });
+function redessinerSuperpo() { dessinerGraph($("gSup"), seriesS.filter((s, i) => !cachees.has(i)), curseurS, {vue: zoomS}); }
+brancherCurseur($("gSup"), t => { curseurS = t; redessinerSuperpo(); }, {lire: () => zoomS, ecrire: v => { zoomS = v; redessinerSuperpo(); }});
 window.addEventListener("resize", () => { if (vueCourante === "courbes" && donneesC) redessinerCourbes(); if (vueCourante === "superpo") redessinerSuperpo(); });
 
 /* ---------------- Réglages ---------------- */
@@ -1082,6 +1128,7 @@ function remplirReglages() {
   $("rCanaux").textContent = `${(cfg.canaux || []).length} canal(aux), ${Object.keys(cfg.synoptiques || {}).length} synoptique(s), ${(cfg.superposition || []).length} courbe(s) superposées`;
   $("rPeriode").value = String((cfg.prefs && cfg.prefs.periode) || 30);
   $("rVersion").textContent = VERSION;
+  $("rValeurs").value = String(tailleValeurs());
 }
 /* mise à jour forcée : lit la version publiée sur le site (sans aucun cache), vide les copies locales et recharge */
 $("bMaj").onclick = async () => {
@@ -1097,6 +1144,7 @@ $("bMaj").onclick = async () => {
   } catch (e) { b.textContent = "Pas de réseau"; }
   finally { setTimeout(() => { b.disabled = false; b.textContent = "Mettre à jour"; }, 4000); }
 };
+$("rValeurs").onchange = async e => { cfg.prefs = cfg.prefs || {}; cfg.prefs.valeurs = Number(e.target.value); await sauverCoffre(); dessinerSyn(true); };
 $("rPeriode").onchange = async e => { cfg.prefs = cfg.prefs || {}; cfg.prefs.periode = Number(e.target.value); await sauverCoffre(); planifier(); };
 $("rVerrou").onclick = verrouiller;
 $("rEffacer").onclick = effacerTout;
