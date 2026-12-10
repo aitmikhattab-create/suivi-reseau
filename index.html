@@ -116,7 +116,7 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
     #syn text{font-family:system-ui,"Segoe UI",Roboto,sans-serif}
     #syn .mono{font-family:Consolas,"Roboto Mono",ui-monospace,monospace}
     #syn .spin{animation:tour 1.7s linear infinite;transform-box:view-box}
-    #syn .clignote{animation:clig 1s steps(1) infinite}@keyframes clig{50%{opacity:0}}
+    #syn .clignote{animation:clig 1s steps(1) infinite}#syn .alterne{animation:rv 1s steps(1) infinite}@keyframes rv{0%{fill:#d62728;stroke:#d62728}50%{fill:#2e7d32;stroke:#2e7d32}}@keyframes clig{50%{opacity:0}}
     /* barre à 75 % de l'échelle initiale */
     .aideZoom{flex:none;display:flex;justify-content:center;align-items:center;gap:6px;padding:6px 8px;
     background:#fff;border-top:1px solid #d5dee6;touch-action:manipulation}
@@ -241,7 +241,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.2.0 (décembre 2026)";
+const VERSION = "1.2.1 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -632,11 +632,13 @@ function cercle(o, x, y, r0, v, etat, p) {
   const fond = couleurValide(o.couleur) || COUL_DEFAUT[o.type] || "#111111", cl = claire(fond);
   const bordC = {ok:"#2e7d32", alarme:"#d62728"}[etat] || "#777777";
   const chiffres = cl ? ({ok:"#1b5e20", alarme:"#c62828"}[etat] || "#555555") : ({ok:"#3cff3c", alarme:"#ff4d4d"}[etat] || "#aaaaaa");
-  let s = `<circle cx="${x}" cy="${f1(y)}" r="${r}" fill="${fond}" stroke="${bordC}" stroke-width="3"/>`;
+  const al = etat === "alarme";                 // alarme : le cadran clignote rouge / vert
+  let s = al ? `<circle class="alterne" cx="${x}" cy="${f1(y)}" r="${f1(r)}" fill="#d62728" stroke="#d62728" stroke-width="3"/>`
+             : `<circle cx="${x}" cy="${f1(y)}" r="${f1(r)}" fill="${fond}" stroke="${bordC}" stroke-width="3"/>`;
   if (p !== null && p !== undefined && p > 0) s += `<path d="${arcPath(x, y, r + 4, -90, -90 + 359.9 * p)}" fill="none" stroke="#4a90d9" stroke-width="4"/>`;
   const txt = v !== null ? nombre(o, v) : "—", taille = txt.length <= 5 ? 13 : txt.length <= 7 ? 11 : 9;
-  s += T(x, y - (o.unite ? 5 * VAL : 0), txt, {t: taille * r0 / 30, g:1, f:chiffres, m:1, v:1});
-  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, 8 * r0 / 30), f: cl ? "#333333" : "#cccccc", v:1});
+  s += T(x, y - (o.unite ? 5 * VAL : 0), txt, {t: taille * r0 / 30, g:1, f: al ? "#ffffff" : chiffres, m:1, v:1});
+  if (o.unite) s += T(x, y + r * 0.45, o.unite, {t: Math.max(7, 8 * r0 / 30), f: al ? "#ffffff" : cl ? "#333333" : "#cccccc", v:1});
   const [ag, coul] = age(o); if (ag) s += T(x, y + r + 5, ag, {t:7, f:coul, b:"n"});
   return s;
 }
