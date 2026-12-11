@@ -171,7 +171,7 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
 
     <section class="vue" id="v-superpo" hidden>
       <div class="pad">
-        <div class="barre"><div class="seg" id="segS"></div></div>
+        <div class="barre"><select id="choixSup" aria-label="Superposition affichée" hidden></select><div class="seg" id="segS"></div></div>
         <div class="puces" id="puces"></div>
         <div class="carte"><canvas class="graph grand" id="gSup"></canvas></div>
         <p class="info" id="infoSup"></p>
@@ -241,7 +241,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.2.1 (décembre 2026)";
+const VERSION = "1.2.2 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -1100,8 +1100,21 @@ function combiner(ts) {
       tot[i] += t.signe * v; }); }
   return {xs: base, ys: tot};
 }
+/* plusieurs superpositions (PC ≥ 11/12/2026) ; ancien export : une seule liste « superposition » */
+function groupesSup() {
+  const g = cfg.superpositions && typeof cfg.superpositions === "object" && Object.keys(cfg.superpositions).length
+    ? cfg.superpositions : {"Superposition": cfg.superposition || []};
+  return g;
+}
+let supCourante = null;
+$("choixSup").onchange = e => { supCourante = e.target.value; try { localStorage.setItem("srs_sup", supCourante); } catch (_) {} cachees.clear(); chargerSuperpo(); };
 async function chargerSuperpo() {
-  const cs = cfg.superposition || [], info = $("infoSup");
+  const g = groupesSup(), noms = Object.keys(g), sel = $("choixSup");
+  if (!noms.includes(supCourante)) { let m = null; try { m = localStorage.getItem("srs_sup"); } catch (_) {}
+    supCourante = noms.includes(m) ? m : noms.includes(cfg.superposition_courante) ? cfg.superposition_courante : noms[0]; }
+  sel.hidden = noms.length < 2;
+  sel.innerHTML = noms.map(n => `<option${n === supCourante ? " selected" : ""}>${esc(n)}</option>`).join("");
+  const cs = g[supCourante] || [], info = $("infoSup");
   if (!cs.length) { $("puces").innerHTML = ""; info.textContent = "Aucune courbe de superposition dans la configuration (onglet Superposition du PC)."; dessinerGraph($("gSup"), [], null, {vide: "Aucune courbe"}); return; }
   info.textContent = "Chargement…"; zoomS = null;
   const ids = new Set(); for (const it of cs) { if (it.type === "mesure" && it.canal) ids.add(String(it.canal)); for (const t of it.termes || []) if (t.canal) ids.add(String(t.canal)); }
@@ -1127,7 +1140,7 @@ window.addEventListener("resize", () => { if (vueCourante === "courbes" && donne
 /* ---------------- Réglages ---------------- */
 function remplirReglages() {
   $("rDate").textContent = cfg.date ? "Créé sur le PC le " + dateTxt(Date.parse(cfg.date)) : "";
-  $("rCanaux").textContent = `${(cfg.canaux || []).length} canal(aux), ${Object.keys(cfg.synoptiques || {}).length} synoptique(s), ${(cfg.superposition || []).length} courbe(s) superposées`;
+  $("rCanaux").textContent = `${(cfg.canaux || []).length} canal(aux), ${Object.keys(cfg.synoptiques || {}).length} synoptique(s), ${Object.keys(groupesSup()).length} superposition(s)`;
   $("rPeriode").value = String((cfg.prefs && cfg.prefs.periode) || 30);
   $("rVersion").textContent = VERSION;
   $("rValeurs").value = String(tailleValeurs());
