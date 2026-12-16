@@ -94,8 +94,8 @@ header select option{color:#14212b}
 .tourne{animation:tour 1s linear infinite}@keyframes tour{to{transform:rotate(360deg)}}
 main{position:relative;overflow:hidden}
 .vue{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch}
-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--carte);border-top:1px solid var(--trait);padding-bottom:env(safe-area-inset-bottom)}
-nav button{border:0;background:none;height:58px;font-size:12px;color:var(--doux);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--carte);border-top:1px solid var(--trait);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;background:none;height:58px;font-size:11px;letter-spacing:-.1px;color:var(--doux);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 nav button svg{width:24px;height:24px}
 nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
 :root[data-theme=dark] nav button[aria-current=page]{color:#6fb7e6}
@@ -143,6 +143,11 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
 
     <style>
     .pad{padding:12px 12px 24px;max-width:900px;margin:0 auto}
+    .nuit-j{margin:14px 0 6px;font-weight:700}
+    .nuit-l{display:flex;gap:10px;align-items:baseline;padding:8px 12px;border-bottom:1px solid var(--trait);background:var(--carte)}
+    .nuit-l:first-of-type{border-radius:10px 10px 0 0}.nuit-l:last-child{border-bottom:0;border-radius:0 0 10px 10px}
+    .nuit-l i{width:10px;height:10px;border-radius:50%;flex:none}.nuit-l b{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .nuit-l small{display:block;color:var(--doux)}.nuit-l.al b{color:#d62728}.nuit-l.dx{opacity:.55}
     .barre{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
     .barre select{flex:1 1 200px;height:44px;border-radius:10px;border:1px solid var(--trait);background:var(--carte);padding:0 10px}
     .seg{display:flex;border:1px solid var(--trait);border-radius:10px;overflow:hidden;background:var(--carte)}
@@ -166,6 +171,16 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
           <div class="seg" id="segC"></div>
         </div>
         <div id="courbesZone"></div>
+      </div>
+    </section>
+
+    <section class="vue" id="v-nuit" hidden>
+      <div class="pad">
+        <div class="barre"><div class="seg" id="segN"></div></div>
+        <p class="info" id="titreNuit"></p>
+        <div class="carte"><canvas class="graph" id="gNuit"></canvas></div>
+        <p class="info" id="infoNuit"></p>
+        <div id="listeNuit"></div>
       </div>
     </section>
 
@@ -217,6 +232,7 @@ nav button[aria-current=page]{color:var(--bleu2);font-weight:700}
     <button data-vue="syn" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="7" rx="1"/><circle cx="17" cy="7.5" r="3.5"/><path d="M9 7.5h4.5M6 11v5h11v-5"/><rect x="13" y="16" width="8" height="4" rx="1"/></svg>Synoptique</button>
     <button data-vue="courbes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18M4 16l5-6 4 3 7-8"/></svg>Courbes</button>
     <button data-vue="superpo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18M4 15l5-4 4 2 7-6"/><path d="M4 18l5-2 4 1 7-4" stroke-dasharray="3 2"/></svg>Superposition</button>
+    <button data-vue="nuit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/><path d="M3 21h18"/></svg>Nuit</button>
     <button data-vue="reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Réglages</button>
   </nav>
 </div>
@@ -241,7 +257,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.2.2 (décembre 2026)";
+const VERSION = "1.3.0 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -346,7 +362,7 @@ const coffreExiste = () => { try { return !!localStorage.getItem(CLE_COFFRE); } 
 /* ---------------- écran de verrouillage ---------------- */
 function montrer(id) { for (const x of ["vImport","vNouveauPin","vPin"]) $(x).hidden = x !== id; }
 function verrouiller() {
-  cfg = null; pinSession = null; valeurs = new Map(); histo = new Map(); cacheHisto = new Map();
+  cfg = null; pinSession = null; valeurs = new Map(); histo = new Map(); cacheHisto = new Map(); cacheNuit = new Map(); joursN = null;
   clearTimeout(minuteur); fermerFeuille();
   $("app").hidden = true; $("verrou").hidden = false;
   if (coffreExiste()) { montrer("vPin"); $("vSous").textContent = "Application verrouillée."; $("pinS").value = ""; setTimeout(() => $("pinS").focus(), 50); }
@@ -386,7 +402,7 @@ $("bImport").onclick = async () => {
 };
 function appliquerImport(c) {
   const prefs = cfg && cfg.prefs ? cfg.prefs : {periode: 30};
-  cfg = c; cfg.prefs = prefs; valeurs = new Map(); histo = new Map(); cacheHisto = new Map();
+  cfg = c; cfg.prefs = prefs; valeurs = new Map(); histo = new Map(); cacheHisto = new Map(); cacheNuit = new Map(); joursN = null;
 }
 $("bPin").onclick = async () => {
   const a = $("pin1").value.trim(), b = $("pin2").value.trim(), m = $("mPin");
@@ -428,14 +444,15 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => allerVue(
 function allerVue(v) {
   vueCourante = v;
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-current", b.dataset.vue === v ? "page" : "false"));
-  for (const x of ["syn","courbes","superpo","reglages"]) $("v-" + x).hidden = x !== v;
-  const titres = {courbes:"Courbes", superpo:"Superposition", reglages:"Réglages"};
+  for (const x of ["syn","courbes","superpo","nuit","reglages"]) $("v-" + x).hidden = x !== v;
+  const titres = {courbes:"Courbes", superpo:"Superposition", nuit:"Débit de nuit", reglages:"Réglages"};
   $("choixSchema").hidden = v !== "syn"; $("titreVue").hidden = v === "syn"; $("titreVue").textContent = titres[v] || "";
   if (v === "courbes") chargerCourbes();
   if (v === "superpo") chargerSuperpo();
+  if (v === "nuit") chargerNuit();
   if (v === "syn") ajusterVue();
 }
-$("bMaj").onclick = () => { cacheHisto = new Map(); actualiser(true); if (vueCourante === "courbes") chargerCourbes(); if (vueCourante === "superpo") chargerSuperpo(); };
+$("bMaj").onclick = () => { cacheHisto = new Map(); actualiser(true); if (vueCourante === "courbes") chargerCourbes(); if (vueCourante === "superpo") chargerSuperpo(); if (vueCourante === "nuit") chargerNuit(); };
 
 /* ---------------- ThingSpeak ---------------- */
 function cleDe(cid) { const c = (cfg.canaux || []).find(x => String(x.id) === String(cid)); return c ? c.cle || "" : ""; }
@@ -954,6 +971,7 @@ function dessinerGraph(cv, series, curseur, opt = {}) {
   if (!ss.length) { c.fillStyle = doux; c.font = "14px system-ui"; c.textAlign = "center"; c.fillText(opt.vide || "Pas de données", W / 2, H / 2); cv._g = null; return; }
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const s of ss) { x0 = Math.min(x0, s.xs[0]); x1 = Math.max(x1, s.xs[s.xs.length - 1]); }
+  if (opt.points) { x0 -= 0.5 * 864e5; x1 += 0.5 * 864e5; }     // points par jour : marge d'une demi-journée
   cv._plein = {x0, x1};
   const vue = opt.vue && opt.vue.b > opt.vue.a ? opt.vue : null, zoome = vue && (vue.a > x0 || vue.b < x1);
   if (vue) { const sp = Math.min(vue.b - vue.a, x1 - x0), a = Math.min(Math.max(vue.a, x0), x1 - sp); x0 = a; x1 = a + sp; }
@@ -965,7 +983,7 @@ function dessinerGraph(cv, series, curseur, opt = {}) {
   const R = 8, Tm = 8, B = 20, X = t => L + (t - x0) / (x1 - x0) * (W - L - R), Y = v => Tm + (y1 - v) / (y1 - y0) * (H - Tm - B);
   c.strokeStyle = trait; c.lineWidth = 1; c.fillStyle = doux; c.textAlign = "right"; c.textBaseline = "middle";
   for (let v = Math.ceil(y0 / pv) * pv; v <= y1; v += pv) { const y = Math.round(Y(v)) + 0.5; c.beginPath(); c.moveTo(L, y); c.lineTo(W - R, y); c.stroke(); c.fillText(lab(v), L - 5, y); }
-  const pt = pasTemps(x1 - x0), dz = new Date(x0); dz.setMinutes(0, 0, 0); if (pt >= 24 * 3600e3) dz.setHours(0);
+  const pt = opt.points ? Math.max(864e5, pasTemps(x1 - x0)) : pasTemps(x1 - x0), dz = new Date(x0); dz.setMinutes(0, 0, 0); if (pt >= 24 * 3600e3) dz.setHours(0);
   c.textAlign = "center"; c.textBaseline = "top";
   for (let t = dz.getTime(); t <= x1; t += pt) { if (t < x0) continue; const x = Math.round(X(t)) + 0.5, d = new Date(t);
     c.beginPath(); c.moveTo(x, Tm); c.lineTo(x, H - B); c.stroke();
@@ -974,6 +992,9 @@ function dessinerGraph(cv, series, curseur, opt = {}) {
   for (const s of ss) {
     c.strokeStyle = s.coul; c.lineWidth = s.calc ? 2.4 : 1.6; c.setLineDash(s.calc ? [7, 4] : []); c.beginPath();
     s.xs.forEach((t, i) => { const x = X(t), y = Y(s.ys[i]); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
+    if (opt.points) { c.setLineDash([]); c.fillStyle = s.coul;
+      s.xs.forEach((t, i) => { c.beginPath(); c.arc(X(t), Y(s.ys[i]), 3.2, 0, 7); c.fill();
+        if (s.alertes && s.alertes.has(i)) { c.strokeStyle = "#d62728"; c.lineWidth = 2.2; c.beginPath(); c.arc(X(t), Y(s.ys[i]), 8, 0, 7); c.stroke(); c.strokeStyle = s.coul; c.lineWidth = 1.6; } }); }
   }
   c.setLineDash([]); c.restore();
   cv._g = {x0, x1, L, R, W};
@@ -983,11 +1004,11 @@ function dessinerGraph(cv, series, curseur, opt = {}) {
   if (curseur !== null && curseur !== undefined && curseur >= x0 && curseur <= x1) {
     const xc = Math.round(X(curseur)) + 0.5; c.strokeStyle = doux; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(xc, Tm); c.lineTo(xc, H - B); c.stroke(); c.setLineDash([]);
     const lignes = []; let tRef = null;
-    for (const s of ss) { const i = indexProche(s.xs, curseur); if (Math.abs(s.xs[i] - curseur) > (x1 - x0) * 0.05) continue;
+    for (const s of ss) { const i = indexProche(s.xs, curseur); if (Math.abs(s.xs[i] - curseur) > (opt.points ? 13 * 3600e3 : (x1 - x0) * 0.05)) continue;
       const x = X(s.xs[i]), y = Y(s.ys[i]); c.fillStyle = s.coul; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill();
-      lignes.push([s.coul, `${s.nom} : ${(+s.ys[i].toPrecision(5))}`]); if (tRef === null) tRef = s.xs[i]; }
+      lignes.push([s.coul, `${s.nom} : ${opt.valeur ? opt.valeur(s.ys[i]) : (+s.ys[i].toPrecision(5))}`]); if (tRef === null) tRef = s.xs[i]; }
     if (lignes.length) {
-      c.font = "bold 12px system-ui"; const titre = dateTxt(tRef ?? curseur);
+      c.font = "bold 12px system-ui"; const titre = opt.titre ? opt.titre(tRef ?? curseur) : dateTxt(tRef ?? curseur);
       let lw = c.measureText(titre).width; c.font = "12px system-ui"; for (const l of lignes) lw = Math.max(lw, c.measureText(l[1]).width + 14);
       const bw = lw + 14, bh = 20 + lignes.length * 17, bx = xc + 10 + bw > W - R ? xc - 10 - bw : xc + 10, by = Tm + 4;
       c.fillStyle = cssVar("--carte"); c.strokeStyle = trait; c.globalAlpha = 0.95; c.fillRect(bx, by, bw, bh); c.globalAlpha = 1; c.strokeRect(bx + 0.5, by + 0.5, bw, bh);
@@ -1135,7 +1156,95 @@ async function chargerSuperpo() {
 }
 function redessinerSuperpo() { dessinerGraph($("gSup"), seriesS.filter((s, i) => !cachees.has(i)), curseurS, {vue: zoomS}); }
 brancherCurseur($("gSup"), t => { curseurS = t; redessinerSuperpo(); }, {lire: () => zoomS, ecrire: v => { zoomS = v; redessinerSuperpo(); }});
-window.addEventListener("resize", () => { if (vueCourante === "courbes" && donneesC) redessinerCourbes(); if (vueCourante === "superpo") redessinerSuperpo(); });
+window.addEventListener("resize", () => { if (vueCourante === "courbes" && donneesC) redessinerCourbes(); if (vueCourante === "superpo") redessinerSuperpo(); if (vueCourante === "nuit") redessinerNuit(); });
+
+/* ---------------- Débit minimal nocturne (même calcul que l'onglet « Débit de nuit » du PC) ---------------- */
+const REF_NUITS = 14;                         // nuits précédentes lues pour la médiane de l'alerte
+let joursN = null, curseurN = null, seriesN = [], cacheNuit = new Map(), enCoursNuit = false;
+function plagesNuit(n) {
+  const dn = cfg.debit_nuit, [hd, md] = dn.debut.split(":").map(Number), [hf, mf] = dn.fin.split(":").map(Number);
+  const mt = new Date(), j = new Date(mt); j.setHours(hf, mf, 0, 0); if (j > mt) j.setDate(j.getDate() - 1);
+  const res = [];
+  for (let k = 0; k < n; k++) { const fin = new Date(j); fin.setDate(j.getDate() - k); const debut = new Date(fin); debut.setHours(hd, md, 0, 0);
+    if (debut >= fin) debut.setDate(debut.getDate() - 1); res.push({debut: +debut, fin: +fin}); }
+  return res;
+}
+function libNuit(x) { const f = new Date(x.fin), v = new Date(x.fin - 864e5); return `${p2(v.getDate())}/${p2(v.getMonth() + 1)} au ${p2(f.getDate())}/${p2(f.getMonth() + 1)}`; }
+function mnfNuit(xs, ys, debut, fin, fen) {
+  const ts = [], vs = []; xs.forEach((t, i) => { if (t >= debut && t <= fin) { ts.push(t); vs.push(ys[i]); } });
+  if (ts.length < 3) return null;
+  const d = ts.slice(1).map((t, i) => t - ts[i]).sort((a, b) => a - b), pas = Math.max(0.5, (d[Math.floor(d.length / 2)] || fen * 60e3) / 60e3);
+  const w = fen * 60e3; let best = null, i = 0, somme = 0;
+  for (let j = 0; j < ts.length; j++) { somme += vs[j]; while (ts[i] <= ts[j] - w) { somme -= vs[i]; i++; }
+    if (ts[j] - w < debut - 30e3) continue; const n = j - i + 1; if (n < Math.max(2, 0.6 * fen / pas)) continue;
+    const m = somme / n; if (!best || m < best.mnf) best = {mnf: m, de: ts[j] - w, a: ts[j]}; }
+  if (!best) return null;
+  return {...best, moy: vs.reduce((a, b) => a + b, 0) / vs.length, minInst: Math.min(...vs), couv: Math.min(1, ts.length / Math.max(1, (fin - debut) / 60e3 / pas))};
+}
+const utcTS = t => new Date(t).toISOString().slice(0, 19).replace("T", " ");
+async function nuitCanal(cid, pl) {
+  const k = `${cid}|${pl.debut}|${pl.fin}`; if (cacheNuit.has(k)) return cacheNuit.get(k);
+  const d = seriesCanal(await lireCanal(cid, {start: utcTS(pl.debut), end: utcTS(pl.fin + 60e3)}));
+  if (pl.fin < Date.now() - 2 * 3600e3) cacheNuit.set(k, d);     // nuit close : gardée en mémoire
+  return d;
+}
+async function chargerNuit() {
+  const dn = cfg.debit_nuit, info = $("infoNuit"), liste = $("listeNuit");
+  if (!dn || !(dn.secteurs || []).length) { $("segN").innerHTML = ""; $("titreNuit").textContent = ""; liste.innerHTML = "";
+    info.textContent = "Aucune courbe de débit de nuit dans la configuration : choisissez-les dans l'onglet « Débit de nuit » du PC, puis refaites l'export pour mobile.";
+    dessinerGraph($("gNuit"), [], null, {vide: "Aucune courbe"}); return; }
+  if (joursN === null) joursN = dn.nuits || 7;
+  $("segN").innerHTML = [3, 7, 14, 30].map(n => `<button aria-pressed="${n === joursN}" data-n="${n}">${n} nuits</button>`).join("");
+  $("segN").querySelectorAll("button").forEach(b => b.onclick = () => { joursN = Number(b.dataset.n); chargerNuit(); });
+  $("titreNuit").textContent = `Plage ${dn.debut} → ${dn.fin}, moyenne glissante ${dn.fenetre} min · alerte si hausse > ${dn.seuil} % (médiane des 14 nuits précédentes)`;
+  if (enCoursNuit) return; enCoursNuit = true;
+  const pls = plagesNuit(joursN + REF_NUITS), ids = new Set(), err = [];
+  for (const it of dn.secteurs) { if (it.type === "mesure") ids.add(String(it.canal)); for (const t of it.termes || []) ids.add(String(t.canal)); }
+  const taches = []; for (const cid of ids) for (const pl of pls) taches.push([cid, pl]);
+  let fait = 0; info.textContent = `Lecture de ${pls.length} nuits…`;
+  const don = new Map();
+  try {
+    for (let i = 0; i < taches.length; i += 6)             // 6 lectures à la fois
+      await Promise.all(taches.slice(i, i + 6).map(async ([cid, pl]) => {
+        try { don.set(`${cid}|${pl.debut}`, await nuitCanal(cid, pl)); } catch (e) { if (!err.includes(e.message)) err.push(e.message); }
+        fait++; info.textContent = `Lecture des nuits… ${Math.round(100 * fait / taches.length)} %`; }));
+  } finally { enCoursNuit = false; }
+  const seuil = (Number(dn.seuil) || 20) / 100, res = [];
+  dn.secteurs.forEach((it, k) => {
+    const coul = COULEURS[k % 8], lst = pls.map(pl => {
+      const serie = (cid, f) => ((don.get(`${cid}|${pl.debut}`) || {})[f]) || {xs: [], ys: []};
+      const sr = it.type === "mesure" ? serie(it.canal, it.champ)
+        : combiner((it.termes || []).map(t => { const x = serie(t.canal, t.champ); return {signe: t.signe === "-" ? -1 : 1, xs: x.xs, ys: x.ys}; }));
+      return {...pl, r: mnfNuit(sr.xs, sr.ys, pl.debut, pl.fin, Number(dn.fenetre) || 60)};
+    });
+    lst.forEach((x, i) => { const prec = lst.slice(i + 1, i + 1 + REF_NUITS).filter(y => y.r && y.r.couv >= 0.6).map(y => y.r.mnf).sort((a, b) => a - b);
+      x.ecart = null; if (x.r && prec.length >= 3) { const m = prec.length % 2 ? prec[(prec.length - 1) / 2] : (prec[prec.length / 2 - 1] + prec[prec.length / 2]) / 2;
+        if (Math.abs(m) > 1e-9) x.ecart = (x.r.mnf - m) / Math.abs(m); }
+      x.alerte = x.ecart !== null && x.ecart > seuil && x.r.couv >= 0.6; });
+    res.push({nom: it.nom || "Secteur", coul, nuits: lst.slice(0, joursN)});
+  });
+  seriesN = res.map(s => { const v = s.nuits.filter(x => x.r).reverse(), al = new Set();
+    v.forEach((x, i) => { if (x.alerte) al.add(i); });
+    return {nom: s.nom, coul: s.coul, xs: v.map(x => { const d = new Date(x.fin); d.setHours(0, 0, 0, 0); return +d; }), ys: v.map(x => x.r.mnf), alertes: al}; });
+  curseurN = null; redessinerNuit();
+  const f2 = v => v.toFixed(2).replace(".", ","), nbAl = res.reduce((a, s) => a + s.nuits.filter(x => x.alerte).length, 0);
+  info.textContent = (nbAl ? `⚠ ${nbAl} nuit(s) en hausse. ` : "") + (err.length ? "Erreur : " + err.join(" ; ") : "Touchez le graphique pour lire le débit de chaque nuit.");
+  let h = "";
+  for (let i = 0; i < joursN; i++) {
+    h += `<div class="nuit-j">Nuit du ${libNuit(res[0].nuits[i])}</div><div>`;
+    for (const s of res) { const x = s.nuits[i], r = x.r;
+      if (!r) { h += `<div class="nuit-l dx"><i style="background:${s.coul}"></i><span>${esc(s.nom)}<small>pas de données</small></span></div>`; continue; }
+      const hh = t => { const d = new Date(t); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+      h += `<div class="nuit-l${x.alerte ? " al" : ""}${r.couv < 0.6 ? " dx" : ""}"><i style="background:${s.coul}"></i><span>${esc(s.nom)}<small>min. ${hh(r.de)}–${hh(r.a)} · moy. ${f2(r.moy)}${x.ecart !== null ? ` · ${x.ecart > 0 ? "+" : ""}${Math.round(x.ecart * 100)} %` : ""}${r.couv < 0.6 ? ` · mesures ${Math.round(r.couv * 100)} %` : ""}</small></span><b>${x.alerte ? "⚠ " : ""}${f2(r.mnf)} m³/h<small>${f2(r.mnf / 3.6)} l/s</small></b></div>`; }
+    h += "</div>";
+  }
+  liste.innerHTML = h;
+}
+function redessinerNuit() {
+  dessinerGraph($("gNuit"), seriesN, curseurN, {points: true, valeur: v => v.toFixed(2).replace(".", ",") + " m³/h",
+    titre: t => { const d = new Date(t), v = new Date(t - 864e5); return `Nuit du ${p2(v.getDate())}/${p2(v.getMonth() + 1)} au ${p2(d.getDate())}/${p2(d.getMonth() + 1)}`; }});
+}
+brancherCurseur($("gNuit"), t => { curseurN = t; redessinerNuit(); });
 
 /* ---------------- Réglages ---------------- */
 function remplirReglages() {
