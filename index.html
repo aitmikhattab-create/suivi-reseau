@@ -257,7 +257,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.3.3 (décembre 2026)";
+const VERSION = "1.3.4 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -1257,7 +1257,7 @@ brancherCurseur($("gNuit"), t => { curseurN = t; redessinerNuit(); });
 
 /* ---------------- Réglages ---------------- */
 function remplirReglages() {
-  $("rDate").textContent = cfg.date ? "Créé sur le PC le " + dateTxt(Date.parse(cfg.date)) : "";
+  $("rDate").textContent = (cfg.operateur ? `Opérateur : ${cfg.operateur} — ` : "") + (cfg.date ? "Créé sur le PC le " + dateTxt(Date.parse(cfg.date)) : "");
   $("rCanaux").textContent = `${(cfg.canaux || []).length} canal(aux), ${Object.keys(cfg.synoptiques || {}).length} synoptique(s), ${Object.keys(groupesSup()).length} superposition(s)`;
   $("rPeriode").value = String((cfg.prefs && cfg.prefs.periode) || 30);
   $("rVersion").textContent = VERSION;
