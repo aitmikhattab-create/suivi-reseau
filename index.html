@@ -257,7 +257,7 @@ padding:10px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24p
 <script>
 {
 "use strict";
-const VERSION = "1.3.2 (décembre 2026)";
+const VERSION = "1.3.3 (décembre 2026)";
 const API = "https://api.thingspeak.com";
 const CLE_COFFRE = "srs_coffre_v1";
 const VIEUX = 2 * 3600e3;
@@ -1222,7 +1222,9 @@ async function chargerNuit() {
       const serie = (cid, f) => ((don.get(`${cid}|${pl.debut}`) || {})[f]) || {xs: [], ys: []};
       const sr = it.type === "mesure" ? serie(it.canal, it.champ)
         : combiner((it.termes || []).map(t => { const x = serie(t.canal, t.champ); return {signe: t.signe === "-" ? -1 : 1, xs: x.xs, ys: x.ys}; }));
-      return {...pl, r: mnfNuit(sr.xs, sr.ys, pl.debut, pl.fin, Number(dn.fenetre) || 60)};
+      const r = mnfNuit(sr.xs, sr.ys, pl.debut, pl.fin, Number(dn.fenetre) || 60);
+      if (r) for (const q of ["mnf", "moy", "minInst"]) r[q] /= 3.6;      // champs en m³/h -> affichage en l/s
+      return {...pl, r};
     });
     lst.forEach((x, i) => { const prec = lst.slice(i + 1, i + 1 + REF_NUITS).filter(y => y.r && y.r.couv >= 0.6).map(y => y.r.mnf).sort((a, b) => a - b);
       x.ecart = null; if (x.r && prec.length >= 3) { const m = prec.length % 2 ? prec[(prec.length - 1) / 2] : (prec[prec.length / 2 - 1] + prec[prec.length / 2]) / 2;
@@ -1242,13 +1244,13 @@ async function chargerNuit() {
     for (const s of res) { const x = s.nuits[i], r = x.r;
       if (!r) { h += `<div class="nuit-l dx"><i style="background:${s.coul}"></i><span>${esc(s.nom)}<small>pas de données</small></span></div>`; continue; }
       const hh = t => { const d = new Date(t); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
-      h += `<div class="nuit-l${x.alerte ? " al" : ""}${r.couv < 0.6 ? " dx" : ""}"><i style="background:${s.coul}"></i><span>${esc(s.nom)}<small>min. ${hh(r.de)}–${hh(r.a)} · moy. ${f2(r.moy)}${x.ecart !== null ? ` · ${x.ecart > 0 ? "+" : ""}${Math.round(x.ecart * 100)} %` : ""}${r.couv < 0.6 ? ` · mesures ${Math.round(r.couv * 100)} %` : ""}</small></span><b>${x.alerte ? "⚠ " : ""}${f2(r.mnf)} m³/h<small>${f2(r.mnf / 3.6)} l/s</small></b></div>`; }
+      h += `<div class="nuit-l${x.alerte ? " al" : ""}${r.couv < 0.6 ? " dx" : ""}"><i style="background:${s.coul}"></i><span>${esc(s.nom)}<small>min. ${hh(r.de)}–${hh(r.a)} · moy. ${f2(r.moy)} l/s${x.ecart !== null ? ` · ${x.ecart > 0 ? "+" : ""}${Math.round(x.ecart * 100)} %` : ""}${r.couv < 0.6 ? ` · mesures ${Math.round(r.couv * 100)} %` : ""}</small></span><b>${x.alerte ? "⚠ " : ""}${f2(r.mnf)} l/s</b></div>`; }
     h += "</div>";
   }
   liste.innerHTML = h;
 }
 function redessinerNuit() {
-  dessinerGraph($("gNuit"), seriesN, curseurN, {points: true, valeur: v => v.toFixed(2).replace(".", ",") + " m³/h",
+  dessinerGraph($("gNuit"), seriesN, curseurN, {points: true, valeur: v => v.toFixed(2).replace(".", ",") + " l/s",
     titre: t => { const d = new Date(t), v = new Date(t - 864e5); return `Nuit du ${p2(v.getDate())}/${p2(v.getMonth() + 1)} au ${p2(d.getDate())}/${p2(d.getMonth() + 1)}`; }});
 }
 brancherCurseur($("gNuit"), t => { curseurN = t; redessinerNuit(); });
